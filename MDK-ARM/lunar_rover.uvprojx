@@ -82,7 +82,7 @@
           </BeforeMake>
           <AfterMake>
             <RunUserProg1>0</RunUserProg1>
-            <RunUserProg2>1</RunUserProg2>
+            <RunUserProg2>0</RunUserProg2>
             <UserProg1Name></UserProg1Name>
             <UserProg2Name></UserProg2Name>
             <UserProg1Dos16Mode>0</UserProg1Dos16Mode>
@@ -139,7 +139,7 @@
           </Flash1>
           <bUseTDR>1</bUseTDR>
           <Flash2>BIN\UL2V8M.DLL</Flash2>
-          <Flash3></Flash3>
+          <Flash3>"" ()</Flash3>
           <Flash4></Flash4>
           <pFcarmOut></pFcarmOut>
           <pFcarmGrp></pFcarmGrp>
@@ -956,6 +956,11 @@
               <FilePath>../others/src/thread/task_robo_arm.cpp</FilePath>
             </File>
             <File>
+              <FileName>task_rc.cpp</FileName>
+              <FileType>8</FileType>
+              <FilePath>../others/src/thread/task_rc.cpp</FilePath>
+            </File>
+            <File>
               <FileName>task_start.cpp</FileName>
               <FileType>8</FileType>
               <FilePath>../others/src/thread/task_start.cpp</FilePath>
@@ -1001,9 +1006,14 @@
               <FilePath>../others/inc/algorithm/rls.hpp</FilePath>
             </File>
             <File>
-              <FileName>slope.hpp</FileName>
+              <FileName>route_planning.hpp</FileName>
               <FileType>5</FileType>
-              <FilePath>../others/inc/algorithm/slope.hpp</FilePath>
+              <FilePath>../others/inc/algorithm/route_planning.hpp</FilePath>
+            </File>
+            <File>
+              <FileName>velocity_planning.hpp</FileName>
+              <FileType>5</FileType>
+              <FilePath>../others/inc/algorithm/velocity_planning.hpp</FilePath>
             </File>
             <File>
               <FileName>motor_dm.hpp</FileName>

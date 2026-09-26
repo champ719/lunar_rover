@@ -35,4 +35,7 @@ lunar_rover/task_robo_arm.o: ..\others\src\thread\task_robo_arm.cpp \
   ..\Drivers\STM32H7xx_HAL_Driver\Inc\stm32h7xx_hal_pcd.h \
   ..\Drivers\STM32H7xx_HAL_Driver\Inc\stm32h7xx_ll_usb.h \
   ..\Drivers\STM32H7xx_HAL_Driver\Inc\stm32h7xx_hal_pcd_ex.h \
-  ..\others\inc\obj\roboarm_kinematics.hpp
+  ..\others\inc\algorithm\pid.hpp ..\others\inc\algorithm\mathetics.hpp \
+  ..\others\inc\algorithm\route_planning.hpp \
+  ..\others\inc\algorithm\velocity_planning.hpp \
+  ..\others\inc\obj\roboarm_kinematics.hpp ..\others\inc\app\Remote.h

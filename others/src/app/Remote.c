@@ -4,7 +4,11 @@
 
 #define RC_ONLINE_TIMEOUT_MS  100U
 #define RC_CHANNEL_FULL_SCALE 660.0f
-#define RC_CHANNEL_DEADBAND   0
+#define RC_CHANNEL_DEADBAND   0.02f  /* 归一化死区，扣除后重新缩放 */
+
+/* 上电即视为“遥控丢失”：两个超时判据（IsOnline 100ms / IsLost 3s）都要判为离线，
+   这样系统会先挂起，收到第一帧有效数据后才解挂起开始工作。 */
+#define RC_TICK_INIT_OFFSET   (RC_LOST_TIMEOUT_MS + 1U)
 
 RC_Ctrl_t rc_ctrl;
 volatile RC_Status_t rc_status;
@@ -13,6 +17,17 @@ volatile RC_Status_t rc_status;
    按“空闲”而不是“收满”结束，避免与下一帧粘连错位。 */
 __attribute__((section(".dma_buffer"), aligned(32)))
 static uint8_t rc_rx_buf[RC_RX_BUF_LENGTH];
+
+/* 整帧快照，避免 UART 中断更新到一半时混用通道与拨杆。 */
+static RC_Ctrl_t Remote_Snapshot(void)
+{
+    RC_Ctrl_t snapshot;
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    snapshot = rc_ctrl;
+    __set_PRIMASK(primask);
+    return snapshot;
+}
 
 static HAL_StatusTypeDef Remote_StartReceive(void)
 {
@@ -65,7 +80,7 @@ void Remote_Init(void)
 {
     memset(&rc_ctrl, 0, sizeof(rc_ctrl));
     memset(rc_rx_buf, 0, sizeof(rc_rx_buf));
-    rc_ctrl.update_tick = HAL_GetTick() - RC_ONLINE_TIMEOUT_MS - 1U;
+    rc_ctrl.update_tick = HAL_GetTick() - RC_TICK_INIT_OFFSET;
 
     __HAL_UART_CLEAR_IDLEFLAG(&huart5);
     (void)Remote_StartReceive();
@@ -76,20 +91,39 @@ uint8_t Remote_IsOnline(void)
     return ((HAL_GetTick() - rc_ctrl.update_tick) <= RC_ONLINE_TIMEOUT_MS) ? 1U : 0U;
 }
 
+/* 连续 3s 没有有效帧就是遥控丢失（上电尚未收到第一帧时同样返回 1，所以系统默认挂起） */
+uint8_t Remote_IsLost(void)
+{
+    return ((HAL_GetTick() - rc_ctrl.update_tick) > RC_LOST_TIMEOUT_MS) ? 1U : 0U;
+}
+
+uint8_t Remote_IsHoldRequested(void)
+{
+    const RC_Ctrl_t snapshot = Remote_Snapshot();
+    if ((HAL_GetTick() - snapshot.update_tick) > RC_LOST_TIMEOUT_MS)
+    {
+        return 1U;
+    }
+    /* 急停：两个拨杆都打下 */
+    if ((snapshot.rc.s1 == RC_SW_DOWN) && (snapshot.rc.s2 == RC_SW_DOWN))
+    {
+        return 1U;
+    }
+    return 0U;
+}
+
 float Remote_NormalizeChannel(int16_t value)
 {
-    if ((value > -RC_CHANNEL_DEADBAND) &&
-        (value < RC_CHANNEL_DEADBAND)) {
-        return 0.0f;
-    }
-
     if (value > (int16_t)RC_CHANNEL_FULL_SCALE) {
         value = (int16_t)RC_CHANNEL_FULL_SCALE;
     } else if (value < -(int16_t)RC_CHANNEL_FULL_SCALE) {
         value = -(int16_t)RC_CHANNEL_FULL_SCALE;
     }
 
-    return (float)value / RC_CHANNEL_FULL_SCALE;
+    const float ratio = (float)value / RC_CHANNEL_FULL_SCALE;
+    if (ratio > RC_CHANNEL_DEADBAND) return (ratio - RC_CHANNEL_DEADBAND) / (1.0f - RC_CHANNEL_DEADBAND);
+    if (ratio < -RC_CHANNEL_DEADBAND) return (ratio + RC_CHANNEL_DEADBAND) / (1.0f - RC_CHANNEL_DEADBAND);
+    return 0.0f;
 }
 
 /* 接收出错时 HAL 会结束接收，这里清错误标志并重新武装，否则接收会永久停住 */
@@ -132,4 +166,34 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
 
     /* 重新武装接收，等待下一帧 */
     (void)Remote_StartReceive();
+}
+
+/* 控制周期调用，归一化速度按各轴 remote_vel_max 换算 rad/s。
+ * 每拍提交全部七轴，包括零：回中、S2 中位、切组、100ms 离线撤销旧速度。
+ * s1=s2=下仍由 Error_tasks 失能；这里立即撤销遥控运动指令。 */
+void Remote_UpdateJointVelocity(void)
+{
+    float ratio[7] = {0.0f};
+    const RC_Ctrl_t snapshot = Remote_Snapshot();
+
+    if (((HAL_GetTick() - snapshot.update_tick) <= RC_ONLINE_TIMEOUT_MS) &&
+        (snapshot.rc.s2 != RC_SW_MID)) {
+        if (snapshot.rc.s1 == RC_SW_MID) {
+            ratio[0] = Remote_NormalizeChannel(snapshot.rc.ch0);
+            ratio[1] = Remote_NormalizeChannel(snapshot.rc.ch1);
+            ratio[2] = Remote_NormalizeChannel(snapshot.rc.ch3);
+            ratio[3] = Remote_NormalizeChannel(snapshot.rc.ch2);
+        } else if (snapshot.rc.s1 == RC_SW_UP) {
+            ratio[4] = Remote_NormalizeChannel(snapshot.rc.ch0);
+            ratio[5] = Remote_NormalizeChannel(snapshot.rc.ch1);
+        }
+    }
+
+    /* S2 冻结、未选中轴或失联产生的零指令不能冒充恢复后的真实回中。 */
+    const uint8_t sticks_neutral = ((HAL_GetTick() - snapshot.update_tick) <= RC_ONLINE_TIMEOUT_MS) &&
+        Remote_NormalizeChannel(snapshot.rc.ch0) == 0.0f && Remote_NormalizeChannel(snapshot.rc.ch1) == 0.0f &&
+        Remote_NormalizeChannel(snapshot.rc.ch2) == 0.0f && Remote_NormalizeChannel(snapshot.rc.ch3) == 0.0f;
+    for (unsigned char i = 0U; i < 7U; ++i) {
+        Joint_SetRemoteVelocity(i, ratio[i], sticks_neutral);
+    }
 }

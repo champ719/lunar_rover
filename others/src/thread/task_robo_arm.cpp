@@ -1,6 +1,7 @@
 #include "threads.hpp"
 #include "roboarm.hpp"
 #include "roboarm_kinematics.hpp"
+#include "Remote.h"
 
 
 extern Joint j1_left;
@@ -11,52 +12,56 @@ extern Joint j5_left;
 extern Joint j6_left;
 extern Joint j7_left;
 
-extern RoboArmJointAngles robo_arm_kin;
+extern RoboArmKine robo_arm_kine;
 
 
-/* implements the CubeMX "roboARM" thread (weak stub in freertos.c) */
+/* 调试观测：计算/调度错过 2ms 截止时间的次数。超期不补跑历史积分。 */
+volatile uint32_t arm_control_overrun_count = 0;
+
+/* 全轴先生成同一拍参考，再算前馈，CAN 仍按四轴/三轴分组发送。
+   固定 2ms 逻辑时基对应规划器与 PID；绝对时间调度避免相对延时累计漂移。
+   挂起后只重建一次参考，不按挂起时长补积分。 */
 void roboARM_task(void *argument)
 {
 	UNUSED(argument);
-	using namespace Motor_DM_N;
-	j1_left.Ctrl(order_byte_e::disable);
-	j2_left.Ctrl(order_byte_e::disable);
-	j3_left.Ctrl(order_byte_e::disable);
-	j4_left.Ctrl(order_byte_e::disable);
-	osDelay(1);
-	j5_left.Ctrl(order_byte_e::disable);
-	j6_left.Ctrl(order_byte_e::disable);
-	j7_left.Ctrl(order_byte_e::disable);
-	osDelay(1);
-	j1_left.Ctrl(order_byte_e::clear_error);
-	j2_left.Ctrl(order_byte_e::clear_error);
-	j3_left.Ctrl(order_byte_e::clear_error);
-	j4_left.Ctrl(order_byte_e::clear_error);
-	osDelay(1);
-	j5_left.Ctrl(order_byte_e::clear_error);
-	j6_left.Ctrl(order_byte_e::clear_error);
-	j7_left.Ctrl(order_byte_e::clear_error);
-	osDelay(1);
-	j1_left.Ctrl(order_byte_e::enable);
-	j2_left.Ctrl(order_byte_e::enable);
-	j3_left.Ctrl(order_byte_e::enable);
-	j4_left.Ctrl(order_byte_e::enable);
-	osDelay(1);
-	j5_left.Ctrl(order_byte_e::enable);
-	j6_left.Ctrl(order_byte_e::enable);
-	j7_left.Ctrl(order_byte_e::enable);
-	osDelay(1);
+	const uint32_t cycle_ticks = osKernelGetTickFreq() / 500U;
+	uint32_t cycle_start = osKernelGetTickCount();
+
 	for (;;)
 	{
-		j1_left.LoadTarget();
-		j2_left.LoadTarget();
-		j3_left.LoadTarget();
-		j4_left.LoadTarget();
-		osDelay(1);
-		j5_left.LoadTarget();
-		j6_left.LoadTarget();
-		j7_left.LoadTarget();
-		robo_arm_kin.Update();  // 解算各关节转轴相对基座 z 轴的倾角，写回 Joint::angle.base
-		osDelay(1);
+		// 挂起/超期后丢弃旧截止时间，不连续补发追赶过去的周期。
+		const uint32_t now = osKernelGetTickCount();
+		if (static_cast<int32_t>(now - cycle_start) >= static_cast<int32_t>(cycle_ticks))
+		{
+			++arm_control_overrun_count;
+			cycle_start = now;
+		}
+		Remote_UpdateJointVelocity();
+		j1_left.UpdateReference();
+		j2_left.UpdateReference();
+		j3_left.UpdateReference();
+		j4_left.UpdateReference();
+		j5_left.UpdateReference();
+		j6_left.UpdateReference();
+		j7_left.UpdateReference();
+		robo_arm_kine.Solve();  // 本拍 RefVel/RefAcc → 重力/惯性前馈
+		j1_left.ControlStep();
+		j2_left.ControlStep();
+		j3_left.ControlStep();
+		j4_left.ControlStep();
+		const uint32_t second_group = cycle_start + cycle_ticks / 2U;
+		if (static_cast<int32_t>(second_group - osKernelGetTickCount()) > 0) osDelayUntil(second_group);
+		j5_left.ControlStep();
+		j6_left.ControlStep();
+		j7_left.ControlStep();
+		cycle_start += cycle_ticks;
+		const int32_t remaining = static_cast<int32_t>(cycle_start - osKernelGetTickCount());
+		if (remaining > 0) osDelayUntil(cycle_start);
+		else if (remaining < 0)
+		{
+			++arm_control_overrun_count;
+			cycle_start = osKernelGetTickCount();
+			osDelay(1); // 超期时仍让出 CPU，生命周期任务可以执行挂起
+		}
 	}
 }

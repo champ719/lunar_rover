@@ -56,6 +56,7 @@ set(USER_SOURCES
     others/src/obj/roboarm.cpp
     others/src/obj/roboarm_kinematics.cpp
     others/src/thread/task_error.cpp
+    others/src/thread/task_rc.cpp
     others/src/thread/task_robo_arm.cpp
     others/src/thread/task_start.cpp
     others/src/thread/variables.cpp

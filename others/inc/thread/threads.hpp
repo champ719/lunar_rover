@@ -15,6 +15,7 @@ extern "C" {
 void StartDefaultTask(void *argument);
 void Error_tasks(void *argument);
 void roboARM_task(void *argument);
+void RC_task(void *argument);
 
 #ifdef __cplusplus
 }

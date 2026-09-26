@@ -69,6 +69,13 @@ const osThreadAttr_t roboARM_attributes = {
   .stack_size = 512 * 4,
   .priority = (osPriority_t) osPriorityLow,
 };
+/* Definitions for RC */
+osThreadId_t RCHandle;
+const osThreadAttr_t RC_attributes = {
+  .name = "RC",
+  .stack_size = 128 * 4,
+  .priority = (osPriority_t) osPriorityLow,
+};
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
@@ -78,6 +85,7 @@ const osThreadAttr_t roboARM_attributes = {
 void StartDefaultTask(void *argument);
 void Error_tasks(void *argument);
 void roboARM_task(void *argument);
+void RC_task(void *argument);
 
 extern void MX_USB_DEVICE_Init(void);
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
@@ -117,6 +125,8 @@ void MX_FREERTOS_Init(void) {
 
   /* creation of roboARM */
   roboARMHandle = osThreadNew(roboARM_task, NULL, &roboARM_attributes);
+  /* creation of RC */
+  RCHandle = osThreadNew(RC_task, NULL, &RC_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
@@ -182,6 +192,24 @@ __weak void roboARM_task(void *argument)
     osDelay(1);
   }
   /* USER CODE END roboARM_task */
+}
+
+/* USER CODE BEGIN Header_RC_task */
+/**
+* @brief Function implementing the RC thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_RC_task */
+__weak void RC_task(void *argument)
+{
+  /* USER CODE BEGIN RC_task */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END RC_task */
 }
 
 /* Private application code --------------------------------------------------*/

@@ -1,0 +1,72 @@
+file J6.csv   rows 8616   cols 10
+columns: [0]timestamp [1]j6_left.pos [2]j6_left.vel [3]j6_left.torque [4]j5_left.pos [5]j4_left.pos [6]j3_left.pos [7]j3_left.pos [8]j2_left.pos [9]j1_left.pos
+auto-detected tested joint: j6
+map: j6.pos=1 j6.vel=2 j6.torque=3
+t = 0.002 .. 61.742 s (61.7 s)
+dt: mean 0.00717  min 0.00539  max 0.02981 s
+fit-vel vs reported-vel: RMS diff 0.0653 / reported RMS 0.3929 rad/s
+peaks: |th| 1.397 rad  |om| 0.822 rad/s  |al| 9.84 rad/s^2  |tau| 0.274 N.m
+
+segments: 6
+
+seg  t0(s)     pts  dTheta rmsA  rmsW  J(alpha_pos) +- sd    J(alpha_vel)    B       K       Fc      b      RMS    R2   Mmodel  J/M    tauG_mod
+  1   14.998  1397   1.016  2.61  0.662    -0.0007 +- 0.0003    -0.0000    0.042    0.000   0.074   0.0027  0.0339 0.897  -0.0000  0.00  -0.0000
+     other-axis travel(rad): j2 0.0003 j3 0.0012 j4 0.0003 j5 1.1344
+     pose(mid, rad): -1.574 -3.495 -0.553 -2.303 -0.244 -0.692 0.000
+     model: M=-0.0000  tauG=-0.0000  dTg/dq=0.0000  -> |J leak| = |dTg/dq|/rmsW^2 = 0.000
+     torque: rms=0.1055 peak=0.2442 | inertial J*rmsA=0.0020 (2% of rms) | friction B*rmsW=0.0275 -> J NOT identifiable from this log
+  2   25.888   516   0.871  2.30  0.586     0.0000 +- 0.0007     0.0000    0.041    0.000   0.075  -0.0034  0.0348 0.884  -0.0000  0.00  -0.0000
+     other-axis travel(rad): j2 0.0000 j3 0.0000 j4 0.0002 j5 0.9652
+     pose(mid, rad): -1.574 -3.495 -0.554 -2.303 -0.544 -1.139 0.000
+     model: M=-0.0000  tauG=-0.0000  dTg/dq=0.0000  -> |J leak| = |dTg/dq|/rmsW^2 = 0.000
+     torque: rms=0.1028 peak=0.2002 | inertial J*rmsA=0.0000 (0% of rms) | friction B*rmsW=0.0239 -> J NOT identifiable from this log
+  3   30.595   281   1.038  2.58  0.647    -0.0057 +- 0.0011     0.0001    0.114    0.000   0.086  -0.0029  0.0470 0.872  -0.0000  0.00  -0.0000
+     other-axis travel(rad): j2 0.0000 j3 0.0000 j4 0.0001 j5 0.0000
+     pose(mid, rad): -1.574 -3.495 -0.554 -2.304 -1.918 0.169 0.000
+     model: M=-0.0000  tauG=-0.0000  dTg/dq=0.0000  -> |J leak| = |dTg/dq|/rmsW^2 = 0.000
+     torque: rms=0.1625 peak=0.2735 | inertial J*rmsA=0.0148 (9% of rms) | friction B*rmsW=0.0736 -> J NOT identifiable from this log
+  4   41.084   809   0.912  2.77  0.665    -0.0005 +- 0.0005     0.0000    0.052    0.000   0.093   0.0068  0.0389 0.913  -0.0000  0.00  -0.0000
+     other-axis travel(rad): j2 0.0000 j3 0.0000 j4 0.0000 j5 0.0080
+     pose(mid, rad): -1.419 -3.532 -0.644 -1.561 -1.889 0.814 0.000
+     model: M=-0.0000  tauG=-0.0000  dTg/dq=0.0000  -> |J leak| = |dTg/dq|/rmsW^2 = 0.000
+     torque: rms=0.1324 peak=0.2442 | inertial J*rmsA=0.0013 (1% of rms) | friction B*rmsW=0.0347 -> J NOT identifiable from this log
+  5   48.298    69   0.124  1.66  0.283     0.0110 +- 0.0030     0.0001    0.060    0.000   0.000  -0.1102  0.0390 0.175  -0.0000  0.00  -0.0000  <-low excitation
+     other-axis travel(rad): j2 0.0000 j3 0.0000 j4 0.0000 j5 0.0000
+     pose(mid, rad): -1.419 -3.532 -0.644 -1.561 -1.897 0.198 0.000
+     model: M=-0.0000  tauG=-0.0000  dTg/dq=0.0000  -> |J leak| = |dTg/dq|/rmsW^2 = 0.000
+     torque: rms=0.1355 peak=0.2393 | inertial J*rmsA=0.0183 (13% of rms) | friction B*rmsW=0.0171 -> J NOT identifiable from this log
+  6   49.295    56   0.090  1.47  0.246    -0.0033 +- 0.0038    -0.0001    0.139    0.000   0.000   0.1046  0.0404 0.085  -0.0000  0.00  -0.0000  <-low excitation
+     other-axis travel(rad): j2 0.0000 j3 0.0000 j4 0.0000 j5 0.0000
+     pose(mid, rad): -1.419 -3.532 -0.644 -1.561 -1.897 0.156 0.000
+     model: M=-0.0000  tauG=-0.0000  dTg/dq=0.0000  -> |J leak| = |dTg/dq|/rmsW^2 = 0.000
+     torque: rms=0.1430 peak=0.2295 | inertial J*rmsA=0.0049 (3% of rms) | friction B*rmsW=0.0342 -> J NOT identifiable from this log
+
+usable segments: 4, J per segment: -0.001 0.000 -0.006 -0.000 
+  J excit-weighted mean = -0.0018 kg.m^2  (range -0.0057 .. 0.0000)
+
+global fit (per-segment J, shared B/Fc/b): residual RMS = 0.0410 N.m
+seg  J(global)   sd      J(per-seg)
+  1   -0.0007   0.0004    -0.0007
+  2   -0.0001   0.0008     0.0000
+  3   -0.0062   0.0010    -0.0057
+  4   -0.0006   0.0005    -0.0005
+shared: B = 0.0527 N.m.s/rad  Fc = 0.0785 N.m  b = 0.0048 N.m
+single J over all data = -0.0013 kg.m^2 (B=0.1661, b=0.0052)
+
+model check: J_k = a*M_model(pose_k) + c
+  (model M barely changes over these poses: scale and offset are not separable)
+
+static holds (|w|<0.01 rad/s): measured torque vs model gravity torque
+     t0(s)      n  tau_meas  tau_model     diff   dTg/dq   pose(j1..j6)
+  1     0.002    605    0.0684    -0.0000   0.0684    0.0000   -1.568 -2.405 0.986 -2.218 0.079 -0.805
+  2     4.640   1434   -0.0157    -0.0000  -0.0157    0.0000   -1.574 -2.684 0.229 -2.247 0.079 -0.800
+  3    25.237     85   -0.0692    -0.0000  -0.0692    0.0000   -1.574 -3.495 -0.554 -2.303 -0.441 -0.875
+  4    29.722    118    0.1004    -0.0000   0.1004    0.0000   -1.574 -3.495 -0.554 -2.303 -1.867 -0.524
+  5    32.767    100   -0.0252    -0.0000  -0.0252    0.0000   -1.574 -3.495 -0.554 -2.304 -1.887 0.344
+  6    33.616     84   -0.0424    -0.0000  -0.0424    0.0000   -1.574 -3.495 -0.554 -2.304 -1.563 0.343
+  7    34.803    889   -0.1033    -0.0000  -0.1033    0.0000   -1.419 -3.533 -0.642 -2.496 -1.609 0.337
+  8    46.950    189   -0.0610    -0.0000  -0.0610    0.0000   -1.419 -3.532 -0.644 -1.561 -1.897 0.248
+  9    48.937     45   -0.0685    -0.0000  -0.0685    0.0000   -1.419 -3.532 -0.644 -1.561 -1.897 0.117
+ 10    49.807    342    0.0647    -0.0000   0.0647    0.0000   -1.419 -3.535 -0.735 -1.561 -1.897 0.212
+ 11    52.212    208    0.0642    -0.0000   0.0642    0.0000   -1.420 -3.312 -0.967 -1.571 -1.896 0.213
+ 12    53.682   1106    0.0640    -0.0000   0.0640    0.0000   -1.421 -2.404 0.987 -2.923 -1.900 0.213

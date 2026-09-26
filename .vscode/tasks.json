@@ -1,0 +1,65 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "analyze-j1",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-Command",
+				"$src=(Get-ChildItem -Path 'C:/stm32/lunar_rover/*/J1.csv').FullName; Copy-Item $src \"$env:TEMP/route_plan_host_test/J1.csv\" -Force; Set-Location \"$env:TEMP/route_plan_host_test\"; g++ -std=c++17 -O2 -Wall analyze_j1.cpp -o analyze_j1.exe; if($LASTEXITCODE -eq 0){ ./analyze_j1.exe J1.csv } else { 'BUILD FAILED' }"
+			],
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "analyze-j1",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-Command",
+				"$src=(Get-ChildItem -Path 'C:/stm32/lunar_rover/*/J1.csv').FullName; Copy-Item $src \"$env:TEMP/route_plan_host_test/J1.csv\" -Force; Set-Location \"$env:TEMP/route_plan_host_test\"; g++ -std=c++17 -O2 -Wall analyze_j1.cpp -o analyze_j1.exe; if($LASTEXITCODE -eq 0){ ./analyze_j1.exe J1.csv } else { 'BUILD FAILED' }"
+			],
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "analyze-j1b",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-Command",
+				"$s=(Get-ChildItem -Path 'C:/stm32/lunar_rover/*/J1.csv').FullName; Copy-Item $s \"$env:TEMP/route_plan_host_test/J1.csv\" -Force; Set-Location \"$env:TEMP/route_plan_host_test\"; g++ -std=c++17 -O2 -Wall analyze_j1b.cpp -o analyze_j1b.exe; if($LASTEXITCODE -eq 0){ ./analyze_j1b.exe J1.csv } else { 'BUILD FAILED' }"
+			],
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "analyze-j1c",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-Command",
+				"$s=(Get-ChildItem -Path 'C:/stm32/lunar_rover/*/J1.csv').FullName; Copy-Item $s \"$env:TEMP/route_plan_host_test/J1.csv\" -Force; Set-Location \"$env:TEMP/route_plan_host_test\"; g++ -std=c++17 -O2 -Wall analyze_j1b.cpp -o analyze_j1b.exe; if($LASTEXITCODE -eq 0){ ./analyze_j1b.exe J1.csv } else { Write-Output COMPILE_FAILED }"
+			],
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "analyze-j1d",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-Command",
+				"$s=(Get-ChildItem -Path 'C:/stm32/lunar_rover/*/J1.csv').FullName; Copy-Item $s \"$env:TEMP/route_plan_host_test/J1.csv\" -Force; Set-Location \"$env:TEMP/route_plan_host_test\"; g++ -std=c++17 -O2 -Wall analyze_j1c.cpp -o analyze_j1c.exe; if($LASTEXITCODE -eq 0){ ./analyze_j1c.exe J1.csv } else { Write-Output COMPILE_FAILED }"
+			],
+			"problemMatcher": [],
+			"group": "test"
+		}
+	]
+}

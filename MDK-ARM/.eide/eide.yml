@@ -134,7 +134,8 @@ virtualFolder:
             - path: ../others/inc/algorithm/matrix.hpp
             - path: ../others/inc/algorithm/pid.hpp
             - path: ../others/inc/algorithm/rls.hpp
-            - path: ../others/inc/algorithm/slope.hpp
+            - path: ../others/inc/algorithm/route_planning.hpp
+            - path: ../others/inc/algorithm/velocity_planning.hpp
             - path: ../others/inc/app/motor_dm.hpp
             - path: ../others/inc/bsp/bsp_can.hpp
             - path: ../others/inc/bsp/bsp_tim.hpp

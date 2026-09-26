@@ -53,6 +53,7 @@
 "lunar_rover\roboarm_kinematics.o"
 "lunar_rover\task_error.o"
 "lunar_rover\task_robo_arm.o"
+"lunar_rover\task_rc.o"
 "lunar_rover\task_start.o"
 "lunar_rover\variables.o"
 "lunar_rover\usb_device.o"

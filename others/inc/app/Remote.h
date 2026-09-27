@@ -76,10 +76,15 @@ uint8_t Remote_IsLost(void);
    由 Error_tasks 周期轮询，决定挂起/解挂起整个执行任务与电机使能 */
 uint8_t Remote_IsHoldRequested(void);
 
+/* S2 上拨 = 上位机位置控制模式：遥控侧不再映射摇杆（提交零速度让出已接管的轴），
+   位置目标由上位机经 Joint::SetTarget() 下发。Host 模块据此决定是否采纳下行目标。 */
+uint8_t Remote_IsHostControl(void);
+
 float Remote_NormalizeChannel(int16_t value);
 
 /* roboARM_task 每控制周期调用：整帧快照映射七轴归一化速度。
-   S2 中位、未选中轴、回中和离线都显式提交零，速度模式减速后保持。 */
+   S2 下拨才做摇杆映射；S2 中位（遥控减速后保持）、上拨（上位机位置模式）、
+   未选中轴、回中和离线都显式提交零。 */
 void Remote_UpdateJointVelocity(void);
 
 /* 仅控制任务调用：ratio × 各轴 remote_vel_max 得到 rad/s，输入层不积分。 */

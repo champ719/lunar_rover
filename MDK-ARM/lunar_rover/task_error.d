@@ -1,7 +1,7 @@
 lunar_rover/task_error.o: ..\others\src\thread\task_error.cpp \
   ..\others\inc\thread\threads.hpp \
   ..\Drivers\CMSIS\RTOS2\Include\cmsis_os2.h \
-  ..\others\inc\obj\roboarm.hpp ..\others\inc\app\motor_dm.hpp \
+  ..\others\inc\obj\roboarm.hpp ..\others\inc\obj\motor_dm.hpp \
   ..\others\inc\bsp\bsp_can.hpp ..\Core\Inc\fdcan.h ..\Core\Inc\main.h \
   ..\Drivers\STM32H7xx_HAL_Driver\Inc\stm32h7xx_hal.h \
   ..\Core\Inc\stm32h7xx_hal_conf.h \

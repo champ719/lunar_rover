@@ -46,13 +46,19 @@
 
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN Variables */
-
+/* 上位机 USB 链路任务：创建代码手写在下面的 USER CODE 段，重新生成 CubeMX 代码不会丢。 */
+osThreadId_t hostTaskHandle;
+const osThreadAttr_t hostTask_attributes = {
+  .name = "Host",
+  .stack_size = 256 * 4,
+  .priority = (osPriority_t) osPriorityLow,
+};
 /* USER CODE END Variables */
 /* Definitions for defaultTask */
 osThreadId_t defaultTaskHandle;
 const osThreadAttr_t defaultTask_attributes = {
   .name = "defaultTask",
-  .stack_size = 128 * 4,
+  .stack_size = 256 * 4,
   .priority = (osPriority_t) osPriorityNormal,
 };
 /* Definitions for Error */
@@ -69,23 +75,15 @@ const osThreadAttr_t roboARM_attributes = {
   .stack_size = 512 * 4,
   .priority = (osPriority_t) osPriorityLow,
 };
-/* Definitions for RC */
-osThreadId_t RCHandle;
-const osThreadAttr_t RC_attributes = {
-  .name = "RC",
-  .stack_size = 128 * 4,
-  .priority = (osPriority_t) osPriorityLow,
-};
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
-
+extern void Host_Task(void *argument);   /* 定义在 others/src/thread/task_host.cpp */
 /* USER CODE END FunctionPrototypes */
 
 void StartDefaultTask(void *argument);
 void Error_tasks(void *argument);
 void roboARM_task(void *argument);
-void RC_task(void *argument);
 
 extern void MX_USB_DEVICE_Init(void);
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
@@ -125,11 +123,11 @@ void MX_FREERTOS_Init(void) {
 
   /* creation of roboARM */
   roboARMHandle = osThreadNew(roboARM_task, NULL, &roboARM_attributes);
-  /* creation of RC */
-  RCHandle = osThreadNew(RC_task, NULL, &RC_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
+  /* 创建上位机 USB 链路任务（与 roboARM 同级，平时阻塞在信号量上，不抢控制周期） */
+  hostTaskHandle = osThreadNew(Host_Task, NULL, &hostTask_attributes);
   /* USER CODE END RTOS_THREADS */
 
   /* USER CODE BEGIN RTOS_EVENTS */
@@ -192,24 +190,6 @@ __weak void roboARM_task(void *argument)
     osDelay(1);
   }
   /* USER CODE END roboARM_task */
-}
-
-/* USER CODE BEGIN Header_RC_task */
-/**
-* @brief Function implementing the RC thread.
-* @param argument: Not used
-* @retval None
-*/
-/* USER CODE END Header_RC_task */
-__weak void RC_task(void *argument)
-{
-  /* USER CODE BEGIN RC_task */
-  /* Infinite loop */
-  for(;;)
-  {
-    osDelay(1);
-  }
-  /* USER CODE END RC_task */
 }
 
 /* Private application code --------------------------------------------------*/

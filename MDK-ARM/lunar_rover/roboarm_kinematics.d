@@ -1,7 +1,7 @@
 lunar_rover/roboarm_kinematics.o: \
   ..\others\src\obj\roboarm_kinematics.cpp \
   ..\others\inc\obj\roboarm_kinematics.hpp ..\others\inc\obj\roboarm.hpp \
-  ..\others\inc\app\motor_dm.hpp ..\others\inc\bsp\bsp_can.hpp \
+  ..\others\inc\obj\motor_dm.hpp ..\others\inc\bsp\bsp_can.hpp \
   ..\Core\Inc\fdcan.h ..\Core\Inc\main.h \
   ..\Drivers\STM32H7xx_HAL_Driver\Inc\stm32h7xx_hal.h \
   ..\Core\Inc\stm32h7xx_hal_conf.h \

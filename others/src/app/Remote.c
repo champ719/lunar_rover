@@ -112,6 +112,14 @@ uint8_t Remote_IsHoldRequested(void)
     return 0U;
 }
 
+/* S2 上拨 = 上位机位置控制模式。Host 模块据此决定是否采纳下行位置目标；
+   本函数只读拨杆状态，不参与失能/挂起判据。 */
+uint8_t Remote_IsHostControl(void)
+{
+    const RC_Ctrl_t snapshot = Remote_Snapshot();
+    return (snapshot.rc.s2 == RC_SW_UP) ? 1U : 0U;
+}
+
 float Remote_NormalizeChannel(int16_t value)
 {
     if (value > (int16_t)RC_CHANNEL_FULL_SCALE) {
@@ -169,15 +177,19 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
 }
 
 /* 控制周期调用，归一化速度按各轴 remote_vel_max 换算 rad/s。
- * 每拍提交全部七轴，包括零：回中、S2 中位、切组、100ms 离线撤销旧速度。
+ * 每拍提交全部七轴，包括零：回中、S2 中位/上拨、切组、100ms 离线撤销旧速度。
+ * S2 上拨 = 上位机位置模式：本函数不再映射摇杆，提交零后已接管的轴减速并保持，
+ * 控制权交给上位机的 Joint::SetTarget()（见 Remote_IsHostControl）。
  * s1=s2=下仍由 Error_tasks 失能；这里立即撤销遥控运动指令。 */
 void Remote_UpdateJointVelocity(void)
 {
     float ratio[7] = {0.0f};
     const RC_Ctrl_t snapshot = Remote_Snapshot();
 
+    /* 只有 S2 下拨才把摇杆映射成速度：S2 中位 = 遥控减速后保持，
+       S2 上拨 = 上位机位置模式，两者都提交零速度。 */
     if (((HAL_GetTick() - snapshot.update_tick) <= RC_ONLINE_TIMEOUT_MS) &&
-        (snapshot.rc.s2 != RC_SW_MID)) {
+        (snapshot.rc.s2 == RC_SW_DOWN)) {
         if (snapshot.rc.s1 == RC_SW_MID) {
             ratio[0] = Remote_NormalizeChannel(snapshot.rc.ch0);
             ratio[1] = Remote_NormalizeChannel(snapshot.rc.ch1);

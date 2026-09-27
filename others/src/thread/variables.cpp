@@ -3,6 +3,8 @@
 #include "pid.hpp"
 #include "roboarm.hpp"
 #include "roboarm_kinematics.hpp"
+#include "Host.h"
+#include "ring_buffer.hpp"
 
 /* 
           上电机械零位      上电关节角
@@ -123,4 +125,16 @@ extern "C" void Joint_SetRemoteVelocity(const uint8_t idx, const float ratio, co
 	default: break;
 	}
 }
+
+/* ===== 上位机 USB-CDC 链路（中断 usb_callback.cpp / 任务 task_host.cpp / 协议 app/Host.cpp）=====
+   host_usb_queue：USB 中断写、Host_Task 读的无锁 SPSC 环形队列；
+   host_link_tick：最近一次收到 USB 数据包的 HAL tick（中断写、Host_IsOnline 读）；
+   host_rx_frames：完整合法帧计数（任务写）；host_rx_drop：队列满丢弃的数据包数（中断写）；
+   host_tx_drop：上行帧“就绪但还没发出去就被新帧顶掉”的次数（任务写，双缓冲状态机）。
+   全部放在本文件，与其它全局对象一样避开初始化顺序问题。 */
+Ring_Queue<uint8_t, HOST_RX_QUEUE_SIZE> host_usb_queue;
+volatile uint32_t host_link_tick = 0U;
+volatile uint32_t host_rx_frames = 0U;
+volatile uint32_t host_rx_drop = 0U;
+volatile uint32_t host_tx_drop = 0U;
 

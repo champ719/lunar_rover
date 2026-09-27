@@ -105,7 +105,8 @@ virtualFolder:
           folders:
             - name: app
               files:
-                - path: ../others/src/app/motor_dm.cpp
+                - path: ../others/src/app/Host.cpp
+                - path: ../others/src/app/Remote.c
               folders: []
             - name: bsp
               files:
@@ -114,14 +115,18 @@ virtualFolder:
             - name: callcallback
               files:
                 - path: ../others/src/callcallback/can_callback.cpp
+                - path: ../others/src/callcallback/usb_callback.cpp
               folders: []
             - name: obj
               files:
+                - path: ../others/src/obj/motor_dm.cpp
                 - path: ../others/src/obj/roboarm.cpp
+                - path: ../others/src/obj/roboarm_kinematics.cpp
               folders: []
             - name: thread
               files:
                 - path: ../others/src/thread/task_error.cpp
+                - path: ../others/src/thread/task_host.cpp
                 - path: ../others/src/thread/task_robo_arm.cpp
                 - path: ../others/src/thread/task_start.cpp
                 - path: ../others/src/thread/variables.cpp
@@ -136,10 +141,14 @@ virtualFolder:
             - path: ../others/inc/algorithm/rls.hpp
             - path: ../others/inc/algorithm/route_planning.hpp
             - path: ../others/inc/algorithm/velocity_planning.hpp
-            - path: ../others/inc/app/motor_dm.hpp
+            - path: ../others/inc/app/Host.h
+            - path: ../others/inc/app/Remote.h
             - path: ../others/inc/bsp/bsp_can.hpp
             - path: ../others/inc/bsp/bsp_tim.hpp
+            - path: ../others/inc/modules/ring_buffer.hpp
+            - path: ../others/inc/obj/motor_dm.hpp
             - path: ../others/inc/obj/roboarm.hpp
+            - path: ../others/inc/obj/roboarm_kinematics.hpp
             - path: ../others/inc/thread/threads.hpp
           folders: []
     - name: ::CMSIS

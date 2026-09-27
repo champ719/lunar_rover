@@ -50,13 +50,15 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 # C++ business modules (mirror the "others" group of MDK-ARM/lunar_rover.uvprojx)
 set(USER_SOURCES
     others/src/app/Remote.c
-    others/src/app/motor_dm.cpp
+    others/src/app/Host.cpp
     others/src/bsp/bsp_can.cpp
     others/src/callcallback/can_callback.cpp
+    others/src/callcallback/usb_callback.cpp
+    others/src/obj/motor_dm.cpp
     others/src/obj/roboarm.cpp
     others/src/obj/roboarm_kinematics.cpp
     others/src/thread/task_error.cpp
-    others/src/thread/task_rc.cpp
+    others/src/thread/task_host.cpp
     others/src/thread/task_robo_arm.cpp
     others/src/thread/task_start.cpp
     others/src/thread/variables.cpp

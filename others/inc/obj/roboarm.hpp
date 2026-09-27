@@ -161,6 +161,10 @@ class Joint : public Motor_DM
 	bool IsVelocityMode() const { return velocity_mode; }
 	float HoldPos() const { return hold_pos; } // 持久保持/复位目标，保护裁剪不能覆盖它
 
+	/* 上位机状态回传用：实际连续角（与 SetTarget 同一角度约定）与初始化完成标志 */
+	float PosUnwrapped() const { return pos_unwrapped; }
+	bool IsInited() const { return inited; }
+
 	private:
 	void ApplyLimit();    // 把 target_pos 钳到（圈次对齐后的）关节限位内
 	void PlanToTarget();  // 以当前参考状态为起点，规划一段三次多项式到 target_pos

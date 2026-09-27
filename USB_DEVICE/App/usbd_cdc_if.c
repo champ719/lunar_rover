@@ -22,7 +22,7 @@
 #include "usbd_cdc_if.h"
 
 /* USER CODE BEGIN INCLUDE */
-
+#include "Host.h"   /* 上位机 USB 链路：中断侧只负责把数据交给它 */
 /* USER CODE END INCLUDE */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -264,6 +264,9 @@ static int8_t CDC_Control_HS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
 static int8_t CDC_Receive_HS(uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 11 */
+  /* 先把收到的数据搬进上位机链路的环形队列（必须在重新挂接接收之前调用），
+     帧同步/校验/拆包与状态回包全部在 Host_Task 里做。 */
+  Host_UsbReceive(Buf, *Len);
   USBD_CDC_SetRxBuffer(&hUsbDeviceHS, &Buf[0]);
   USBD_CDC_ReceivePacket(&hUsbDeviceHS);
   return (USBD_OK);
@@ -307,6 +310,8 @@ static int8_t CDC_TransmitCplt_HS(uint8_t *Buf, uint32_t *Len, uint8_t epnum)
 {
   uint8_t result = USBD_OK;
   /* USER CODE BEGIN 14 */
+  /* 把发完的上行缓冲区从 reading 收回 empty（双缓冲状态机，见 others/src/app/Host.cpp） */
+  Host_TxComplete();
   UNUSED(Buf);
   UNUSED(Len);
   UNUSED(epnum);

@@ -1,5 +1,5 @@
-lunar_rover/motor_dm.o: ..\others\src\app\motor_dm.cpp \
-  ..\others\inc\app\motor_dm.hpp ..\others\inc\bsp\bsp_can.hpp \
+lunar_rover/motor_dm.o: ..\others\src\obj\motor_dm.cpp \
+  ..\others\inc\obj\motor_dm.hpp ..\others\inc\bsp\bsp_can.hpp \
   ..\Core\Inc\fdcan.h ..\Core\Inc\main.h \
   ..\Drivers\STM32H7xx_HAL_Driver\Inc\stm32h7xx_hal.h \
   ..\Core\Inc\stm32h7xx_hal_conf.h \

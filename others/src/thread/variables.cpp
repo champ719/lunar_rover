@@ -23,11 +23,46 @@ Timebase_Timer micro_base;
 /* Match MX_FDCAN3_Init(): standard-ID classic CAN frames for DAMIAO motors. */
 Bsp_CAN abc_can3(&hfdcan3, false, true, true);
 
-constexpr Motor_DM_N::param_factor_s dm3507 = Motor_DM_N::MakeFactors(6.28318f, 50.f, 5.f);
-constexpr Motor_DM_N::param_factor_s dm4340p = Motor_DM_N::MakeFactors(6.28318f, 10.f, 28.f);
-constexpr Motor_DM_N::param_factor_s dm4310 = Motor_DM_N::MakeFactors(6.28318f, 30.f, 10.f);
-constexpr Motor_DM_N::param_factor_s dm4310p = Motor_DM_N::MakeFactors(6.28318f, 30.f, 10.f);
-constexpr Motor_DM_N::param_factor_s dm8009p = Motor_DM_N::MakeFactors(6.28318f, 45.f, 54.f);
+/* ==================== 电机本体参数（唯一登记处）====================
+   这里登记的是「电机在达妙调参软件里的配置」，不是控制层参数。改软件必须回来改这里：
+   MakeFactors(pos, vel, torque) 的三个量程要与软件里对应电机的量程逐项一致，
+   否则固件报出的角度/速度/力矩、以及发出去的指令都会整体差一个比例。
+
+   ⚠️ 位置量程 = **位置字段的半量程**（位置字段 = ±量程）。达妙软件里那个 pos_max 框
+   到底是「全量程」还是「半量程」，按下面这个现象对：把它设成 X，看软件能不能把
+   电机开到 X；开不到、只能开到 X/2 → 那个框是全量程，填进 MakeFactors 的要除 2。
+   ⚠️ 这个值同时是「固件 rad ↔ 物理弧度」的比例：同一串指令在量程翻倍后对应的物理
+   转角也翻倍。所以改它会影响关节限位 angle_limit、remote_vel_max、PID 的
+   vel_max/accel_max、辨识出的 kJ_*、以及上位机的竖直偏置表。
+   ⚠️ **只改你在软件里确实动过的那个电机**，其余保持原值。 */
+constexpr float arm_pos_max = 6.28318f;      // j1..j6 的电机：达妙软件里没有动过
+constexpr float gripper_pos_max = 12.556f;   // j7 夹爪电机：达妙上位机里 pos_max 框的值
+
+/* ---- 夹爪（j7）控制参数：与其它关节一样统一在这里登记，别处不要再写一份 ----
+   两个预设位就是 pos_des 本身（rad，与达妙上位机显示的位置同一把尺子），
+   必须落在 ±gripper_pos_max 内，否则会被 Gripper_Update() 钳住、到不了那个位置。 */
+constexpr float gripper_open_pos = 0.f;      // 张开位
+constexpr float gripper_close_pos = -9.f;    // 夹紧位
+/* ---- 夹爪 MIT kp/kd ----
+   ⚠️ 口径：0.8 / 0.03 是**电机端实际生效的物理增益**（也就是 12 位字段映射之后的结果），
+   不是报文里那个原始整数。报文 kp 字段是 12 位整数（0~4095 ↔ 0~500 Nm/rad，
+   LSB ≈ 0.122 Nm/rad），0.8 只能取最接近的 **7** → 实际生效 7×500/4095 ≈ 0.855 Nm/rad；
+   kd 字段 0~4095 ↔ 0~5 Nm·s/rad，0.03 → **25**（实际 0.0305）。
+   ⇒ 想让电机端就是某个物理增益，改上面的 gripper_kp/gripper_kd；
+     想直接指定报文里的整数，改下面的 xxx_field。 */
+constexpr float gripper_kp = 0.8f;           // 电机端生效的 MIT kp (Nm/rad)
+constexpr float gripper_kd = 0.03f;          // 电机端生效的 MIT kd (Nm·s/rad)
+constexpr uint16_t gripper_kp_field =
+	static_cast<uint16_t>(gripper_kp * (4095.0f / 500.0f) + 0.5f);   // 报文值 = 7
+constexpr uint16_t gripper_kd_field =
+	static_cast<uint16_t>(gripper_kd * (4095.0f / 5.0f) + 0.5f);     // 报文值 = 25
+
+/* 各型号的速度/力矩量程同样取自达妙手册与调参软件 */
+constexpr Motor_DM_N::param_factor_s dm3507 = Motor_DM_N::MakeFactors(gripper_pos_max, 50.f, 5.f);
+constexpr Motor_DM_N::param_factor_s dm4340p = Motor_DM_N::MakeFactors(arm_pos_max, 10.f, 28.f);
+constexpr Motor_DM_N::param_factor_s dm4310 = Motor_DM_N::MakeFactors(arm_pos_max, 30.f, 10.f);
+constexpr Motor_DM_N::param_factor_s dm4310p = Motor_DM_N::MakeFactors(arm_pos_max, 30.f, 10.f);
+constexpr Motor_DM_N::param_factor_s dm8009p = Motor_DM_N::MakeFactors(arm_pos_max, 45.f, 54.f);
 
 /* 满量程遥控速度 (rad/s)，由旧步长 / 0.01s 换算，保留原有效速度。
    j6/j7 原注释与数值不一致，这里按实际原值 0.012rad/10ms 保留为 1.2rad/s。 */
@@ -37,7 +72,7 @@ constexpr float remote_vel_max_j3 = 0.8f;
 constexpr float remote_vel_max_j4 = 1.0f;
 constexpr float remote_vel_max_j5 = 1.0f;
 constexpr float remote_vel_max_j6 = 1.2f;
-constexpr float remote_vel_max_j7 = 1.2f; // 当前遥控映射仍未分配 j7
+constexpr float remote_vel_max_j7 = 1.2f; // S1 上位 + S2 下拨时映射到 ch3
 
 /* 构造参数尾部：pid_cfg, kp_pos(MIT kp), kp_vel(MIT kd), kq_vel(速度误差→力矩补偿, Nm·s/rad), remote_vel_max。
    kq_vel 只给"顶满 MIT kd 也追不上 v_cmd"的关节开（当前只有 j2）：它等效提高速度环增益，
@@ -109,8 +144,47 @@ void Joint_SoftStartAll()
 	j7_left.SoftStart();
 }
 
-/* 供 C 侧（Remote.c）在控制周期内按索引提交归一化速度比例：0..6 -> j1..j7，范围 [-1, 1]。
-   Joint 内部按 remote_vel_max 换算 rad/s，UpdateReference 约束速度后积分。 */
+/* ============================== 夹爪（j7）==============================
+   背景与为什么不走 Joint::ControlStep()，见 roboarm.hpp 顶部的夹爪说明。
+   本文件是 j7_left 的所属处，所以控制入口也放这里，与 Joint_*All 同一层。 */
+
+/* 夹爪目标状态（故意不设 static，方便在调试器里直接观察）：1 = 抓紧，0 = 张开。
+   摇杆回中/切组时必须保持而不是重算，所以它是一个状态，不是每拍由 ratio 推出的结果。 */
+__attribute__((used)) volatile uint8_t gripper_close_target = 0U;
+
+extern "C" void Gripper_Command(const uint8_t close_target_)
+{
+	gripper_close_target = (close_target_ != 0U) ? 1U : 0U;
+}
+
+/* 控制周期调用（500Hz）：持续下发夹爪的 MIT 位置指令。
+   驱动器自己闭合位置环，所以固件只给 pos_des 与固定 kp/kd；vel_des 与 tq_ff 恒为 0
+   （与在达妙调参软件里发一条位置指令等价）。 */
+void Gripper_Update(void)
+{
+	if (!j7_left.IsInited())
+	{
+		/* 与 Joint::ControlStep() 的使能时序一致：收到第一帧反馈之前持续发使能 */
+		j7_left.Ctrl(Motor_DM_N::order_byte_e::enable);
+		return;
+	}
+
+	/* 预设位就是 pos_des 本身（rad，与达妙上位机显示的位置同一把尺子），参数在文件顶部登记；
+	   再钳到量程内留 1e-3 余量：超出会让 16 位字段绕回，指令会跑到反方向去。 */
+	const float preset = (gripper_close_target != 0U) ? gripper_close_pos : gripper_open_pos;
+	const float pos_max_abs = gripper_pos_max - 1.e-3f;
+	const float pos_des = Limit(preset, pos_max_abs, -pos_max_abs);
+
+	j7_left.Ctrl(pos_des, 0.f, gripper_kp_field, gripper_kd_field, 0.f);
+}
+
+/* 两个预设位的只读访问器（协议层刷调试镜像用），取值见本文件顶部的夹爪参数 */
+float Gripper_OpenPosition(void) { return gripper_open_pos; }
+float Gripper_ClosePosition(void) { return gripper_close_pos; }
+
+/* 供 C 侧（Remote.c）在控制周期内按索引提交归一化速度比例：0..5 -> j1..j6，范围 [-1, 1]。
+   Joint 内部按 remote_vel_max 换算 rad/s，UpdateReference 约束速度后积分。
+   夹爪 j7 不是速度轴，不走这里（走 Gripper_Command/Gripper_Update）。 */
 extern "C" void Joint_SetRemoteVelocity(const uint8_t idx, const float ratio, const uint8_t sticks_neutral)
 {
 	switch (idx)
@@ -121,7 +195,6 @@ extern "C" void Joint_SetRemoteVelocity(const uint8_t idx, const float ratio, co
 	case 3U: j4_left.SetRemoteVelocity(ratio, sticks_neutral != 0U); break;
 	case 4U: j5_left.SetRemoteVelocity(ratio, sticks_neutral != 0U); break;
 	case 5U: j6_left.SetRemoteVelocity(ratio, sticks_neutral != 0U); break;
-	case 6U: j7_left.SetRemoteVelocity(ratio, sticks_neutral != 0U); break;
 	default: break;
 	}
 }
@@ -137,4 +210,9 @@ volatile uint32_t host_link_tick = 0U;
 volatile uint32_t host_rx_frames = 0U;
 volatile uint32_t host_rx_drop = 0U;
 volatile uint32_t host_tx_drop = 0U;
+
+__attribute__((used)) float host_debug_target[HOST_DEBUG_DOF] = {0.f};
+__attribute__((used)) uint8_t host_debug_enable = 0U;
+__attribute__((used)) uint8_t host_debug_gripper = 0U;
+__attribute__((used)) uint8_t host_debug_adopted = 0U;
 

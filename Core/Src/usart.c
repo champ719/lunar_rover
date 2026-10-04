@@ -44,7 +44,9 @@ void HAL_UART_MspInit(UART_HandleTypeDef* uart_handle)
 
   gpio_init.Pin = GPIO_PIN_2;
   gpio_init.Mode = GPIO_MODE_AF_PP;
-  gpio_init.Pull = GPIO_NOPULL;
+  /* 上拉：接收机未供电/未插时把 RX 线拉成空闲高电平，避免 UART 收到连续“假起始位”
+     产生帧错误（冷启动时正好会打到 UART5 的 DMA 接收，见 Remote_Supervise 注释）。 */
+  gpio_init.Pull = GPIO_PULLUP;
   gpio_init.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
   gpio_init.Alternate = GPIO_AF8_UART5;
   HAL_GPIO_Init(GPIOD, &gpio_init);

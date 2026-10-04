@@ -50,6 +50,17 @@ namespace Joint_N
 	inline constexpr float limit_margin = 0.002f;   // 两种模式共同在关节角度限位内预留的参考裕量 (rad)
 	inline constexpr float limit_hysteresis = 0.001f; // 实测离开边界后再释放输出方向保护，向内指令不等待解锁
 
+	/* ---- 流式目标（上位机连续下发、目标持续变化）-----
+	 * 上位机按固定频率刷新目标时，不能再用“到点停车”的三次曲线（终点速度恒 0）：
+	 * 每段都要求刹停，参考速度会反复加减速，表现为跟随抖动和大滞后。
+	 * 流式模式的终点速度取目标自身的运动速度估计，匀速时曲线退化成直线。
+	 *   stream_hold_time     目标连续不变的时长上限 (s)：超过它就认为上游已经停住，
+	 *                        把目标速度估计收敛到 0（流断开时的安全网）。
+	 *   stream_vel_slew_scale 目标速度估计的变化率上限 = 该系数 × 加速度预算，
+	 *                        防止上游阶跃让终点速度一步跳到速度上限。 */
+	inline constexpr float stream_hold_time = 0.10f;
+	inline constexpr float stream_vel_slew_scale = 1.0f;
+
 	/* 统一存放关节的角度信息 */
 	struct angle_s
 	{
@@ -141,7 +152,8 @@ class Joint : public Motor_DM
 	void ControlStep();
 
 	/* ---- 目标入口 ---- */
-	void SetTarget(float pos_);      // 保留：绝对位置入口 (rad)，请求在控制周期消费
+	void SetTarget(float pos_);      // 绝对位置入口 (rad)：一段规划到点停车（终点速度 0）
+	void SetStreamTarget(float pos_); // 流式目标入口 (rad)：终点速度取目标自身速度，可被连续刷新
 	void SetVelocity(float vel_);    // 速度入口 (rad/s)，仅在控制任务调用；零速度减速保持
 	void SetRemoteVelocity(float ratio_, bool sticks_neutral_ = true); // 零输入不抢占位置模式，恢复须真实回中
 
@@ -161,13 +173,20 @@ class Joint : public Motor_DM
 	bool IsVelocityMode() const { return velocity_mode; }
 	float HoldPos() const { return hold_pos; } // 持久保持/复位目标，保护裁剪不能覆盖它
 
-	/* 上位机状态回传用：实际连续角（与 SetTarget 同一角度约定）与初始化完成标志 */
+	/* 实际连续角（编码器尺度）：上位机协议【收发双向】都用这一个约定，
+	   也是 SetTarget / SetStreamTarget 入参的约定。由电机单圈角展开而来，可以超出 ±π。 */
 	float PosUnwrapped() const { return pos_unwrapped; }
+	/* 关节角 θ（MDH 约定）= mdh.theta_offset + 编码器连续角 - offset。
+	   这是运动学模型（roboarm_kinematics）专用的量，与 PosUnwrapped() 恒差一个
+	   各轴不同的常量，**不用于上位机协议**。 */
+	float Theta() const { return angle.theta; }
 	bool IsInited() const { return inited; }
 
 	private:
 	void ApplyLimit();    // 把 target_pos 钳到（圈次对齐后的）关节限位内
-	void PlanToTarget();  // 以当前参考状态为起点，规划一段三次多项式到 target_pos
+	void PlanToTarget();  // 以当前参考状态为起点，规划一段三次多项式到 target_pos（终点速度 0）
+	void PlanToStreamTarget(float feedback_pos_); // 同上，但终点速度取目标速度估计（可以为非 0）
+	void UpdateStreamVelocity(bool new_target_);  // 估计“目标自己跑多快”，作为流式段的终点速度
 	void UpdatePositionReference(float feedback_pos_); // 按跟踪偏差平滑调节轨迹时钟，同步换算 v/a
 	void UpdateLimitState(float feedback_pos_); // 实际位置方向保护，带退出滞回
 	void GuardReference(float feedback_pos_);   // 参考硬限位 + 清除已触限方向的运动欠账
@@ -201,7 +220,7 @@ class Joint : public Motor_DM
 	float limit_min{0.f};             // 第一帧反馈确定圈次，运行中不随目标跨圈漂移
 	float limit_max{0.f};
 	float position_request{0.f};
-	volatile bool position_pending{false}; // 与 SetTarget 的请求值用短临界区成对读写
+	volatile bool position_pending{false}; // 与 SetTarget / SetStreamTarget 的请求值用短临界区成对读写
 	int limit_side{0};                // -1 下限，+1 上限；按实际反馈判定，输出端也复核
 	float hold_pos{0.f};              // 只随用户目标/实际可执行遥控轨迹更新，保持时不随反馈漂移
 	bool hold_valid{false};
@@ -209,6 +228,13 @@ class Joint : public Motor_DM
 	bool hold_rebase_armed{false};    // 实际回到保持点后才允许下一次外力偏移重建起点
 	float position_time_scale{1.f};  // d(规划时间)/d(真实时间)，跟不上时平滑降到零
 	float position_scale_rate{0.f};  // 时间倍率变化率上限，由轨迹峰值速度和剩余加速度预算确定
+	/* ---- 流式目标状态（只有控制任务读写；请求标志除外）---- */
+	volatile bool stream_request{false}; // 与 position_request 同一临界区发布：本次请求是流式目标
+	bool stream_mode{false};         // 本关节当前走流式规划；绝对位置/遥控会清掉
+	float stream_vel{0.f};           // 目标速度估计 v_d，作为规划段的终点速度
+	float stream_vel_goal{0.f};      // v_d 的收敛目标：目标跳变时取差商，停流后置 0
+	float stream_target_prev{0.f};   // 上一次上游目标，用来算差商
+	uint16_t stream_idle_cycles{0U}; // 目标连续不变的周期数，用来判“上游停住”
 	bool remote_wait_neutral{false};  // 急停恢复后须先回中，旧杆量不能覆盖保存位置
 	float resume_pos{0.f};            // 恢复快照，防止挂起发生在控制函数中间时被旧周期覆盖
 	bool resume_valid{false};
@@ -219,3 +245,24 @@ class Joint : public Motor_DM
    必须在执行任务（roboARM）处于挂起状态时调用，否则会与规划器的采样打架。 */
 void Joint_SoftStartAll();
 void Joint_CaptureHoldAll();       // 挂起执行任务后、失能前调用，整个挂起期间只保存一次
+
+
+/* ============================== 夹爪（第 7 轴）==============================
+   j7 装上夹爪后不再走 Joint 的规划/PID 通路，改成「两点位置 + 驱动器自带刚度」：
+     · 只有两个预设位（张开 / 抓紧），由遥控 ch3 的正负向或上位机的夹爪命令字节切换；
+     · 位置伺服整个交给驱动器的 MIT 环路：固件只发 pos_des 与固定的 kp/kd，
+       vel_des 与 tq_ff 恒为 0 —— 等价于在达妙调参软件里发一条位置指令；
+     · 不走 Joint::ControlStep() 的三个理由：
+         ① 那里用 WrapRad(pos_ref - pos_unwrapped) 取最短角，两个预设位相距 9 rad，
+            会被折成反向的 2.7 rad，夹爪会往反方向跑；
+         ② ApplyLimit() 的 ±3 窗口（跨度 6 rad）装不下相距 9 rad 的两个点；
+         ③ MIT kp 的越差保护（误差 > mit_kp_err_max 就把 kp 发 0）会恰好在最需要推力时清零。
+   ⭐ 夹爪的全部参数（pos_max / 两个预设位 / kp / kd）与其它关节一样统一登记在
+   variables.cpp，本文件不再重复定义；这里只声明两个只读访问器供协议层刷调试镜像。 */
+
+/* 夹爪两个预设位（pos_des，rad，与达妙上位机显示的位置同一把尺子），定义在 variables.cpp */
+float Gripper_OpenPosition(void);    // 张开位
+float Gripper_ClosePosition(void);   // 夹紧位
+
+/* 控制周期调用（替代原来的 j7_left.ControlStep()）：持续下发夹爪的 MIT 位置指令。 */
+void Gripper_Update(void);

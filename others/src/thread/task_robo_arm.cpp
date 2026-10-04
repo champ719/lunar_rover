@@ -20,7 +20,8 @@ volatile uint32_t arm_control_overrun_count = 0;
 
 /* 全轴先生成同一拍参考，再算前馈，CAN 仍按四轴/三轴分组发送。
    固定 2ms 逻辑时基对应规划器与 PID；绝对时间调度避免相对延时累计漂移。
-   挂起后只重建一次参考，不按挂起时长补积分。 */
+   挂起后只重建一次参考，不按挂起时长补积分。
+   j7 是夹爪：不参与参考/前馈，第二组里改调 Gripper_Update() 直接下发驱动器。 */
 void roboARM_task(void *argument)
 {
 	UNUSED(argument);
@@ -43,7 +44,8 @@ void roboARM_task(void *argument)
 		j4_left.UpdateReference();
 		j5_left.UpdateReference();
 		j6_left.UpdateReference();
-		j7_left.UpdateReference();
+		/* j7（夹爪）不跑参考：它的输出是 Gripper_Update()，不受规划器/PID 影响。
+		   angle.theta / base 照旧由 CAN 反馈与 robo_arm_kine.Solve() 维护，不受影响。 */
 		robo_arm_kine.Solve();  // 本拍 RefVel/RefAcc → 重力/惯性前馈
 		j1_left.ControlStep();
 		j2_left.ControlStep();
@@ -53,7 +55,7 @@ void roboARM_task(void *argument)
 		if (static_cast<int32_t>(second_group - osKernelGetTickCount()) > 0) osDelayUntil(second_group);
 		j5_left.ControlStep();
 		j6_left.ControlStep();
-		j7_left.ControlStep();
+		Gripper_Update();  // j7：两点位置 + 驱动器自带 kp/kd，见 roboarm.hpp 顶部的夹爪说明
 		cycle_start += cycle_ticks;
 		const int32_t remaining = static_cast<int32_t>(cycle_start - osKernelGetTickCount());
 		if (remaining > 0) osDelayUntil(cycle_start);

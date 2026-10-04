@@ -135,19 +135,40 @@ void Joint::SoftStart()
 	restoring_position = true;
 	hold_rebase_armed = false;
 	position_pending = false;
+	stream_request = false;   // 流式请求一并作废，恢复后等新的下行目标重新入场
+	stream_mode = false;
+	stream_vel = 0.f;
+	stream_vel_goal = 0.f;
+	stream_idle_cycles = 0U;
 	target_dirty = false;
 	limit_side = 0;
 	pos_ref = pos_unwrapped;
 	vel_ref = acc_ref = 0.f;
 }
 
-/* 保留绝对位置入口：只发布请求，在控制周期中对齐圈次、限位并重规划。 */
+/* 绝对位置入口：只发布请求，在控制周期中对齐圈次、限位并重规划。
+   终点速度固定为 0（到点停车），适合点动、航点、夹爪这类一次性目标。 */
 void Joint::SetTarget(const float pos_)
 {
 	if (!std::isfinite(pos_)) return;
 	const uint32_t primask = __get_PRIMASK();
 	__disable_irq();
 	position_request = pos_;
+	stream_request = false;
+	position_pending = true;
+	__set_PRIMASK(primask);
+}
+
+/* 流式目标入口：目标由上位机按固定频率连续刷新，希望参考“跟着走”而不是
+   “每帧走到新点再刹停”。与 SetTarget 共用同一请求通道（最后一次写入生效），
+   区别只在控制周期里选的规划函数：这一条允许终点速度非 0（取目标自身速度）。 */
+void Joint::SetStreamTarget(const float pos_)
+{
+	if (!std::isfinite(pos_)) return;
+	const uint32_t primask = __get_PRIMASK();
+	__disable_irq();
+	position_request = pos_;
+	stream_request = true;
 	position_pending = true;
 	__set_PRIMASK(primask);
 }
@@ -155,6 +176,7 @@ void Joint::SetTarget(const float pos_)
 /* 只在控制任务中调用。模式切换沿用当前参考，不把每一拍重置成实测值。 */
 void Joint::SetVelocity(const float vel_)
 {
+	stream_mode = false;   // 遥控/速度指令接管：退出流式跟踪
 	if (!velocity_mode) velocity_planner.Reset(pos_ref, vel_ref, acc_ref);
 	velocity_mode = true;
 	restoring_position = false;
@@ -189,6 +211,85 @@ void Joint::PlanToTarget()
 	// 接口顺序：目标位置、完成时间、目标速度、起始位置、起始速度
 	planner.Plan(target_pos, T, 0.f, pos_ref, vel_ref);
 	position_time_scale = 1.f; // 新曲线起始速度已经是实际时间尺度的 vel_ref
+	const float peak_vel = Route_Plan_N::CubicPeaks(planner.coeff).vel;
+	position_scale_rate = fminf(1.f / Joint_N::jerk_ramp_time,
+		acc_max * (1.f - Joint_N::position_accel_fraction) / fmaxf(peak_vel, 1.e-6f));
+}
+
+/* 目标速度估计（只在控制任务调用，每周期一次）。它回答“目标自己跑多快”，
+   会作为流式规划段的**终点速度**：
+     · 上游新目标到达 → 用「位移 ÷ 变化间隔」的差商更新收敛目标：对阶梯状的
+       下行数据这是精确导数，与上位机帧率无关；
+     · 目标连续不变超过 stream_hold_time → 收敛目标置 0：上游停住或链路断掉，
+       参考就此平滑收住，不会带着旧速度一直跑下去。
+   stream_vel 以加速度预算为上限向收敛目标逼近，所以上游阶跃不会让终点速度
+   一步跳到速度上限，停流时的减速度也不会超过规划加速度预算。 */
+void Joint::UpdateStreamVelocity(const bool new_target_)
+{
+	if (!stream_mode)
+	{
+		stream_vel = 0.f;
+		stream_vel_goal = 0.f;
+		return;
+	}
+	if (new_target_)
+	{
+		const float elapsed = static_cast<float>(stream_idle_cycles + 1U) * Joint_N::ctrl_dt;
+		const float vel_max = fminf(remote_vel_max * Joint_N::plan_vel_scale, pid.cfg.vel_max);
+		stream_vel_goal = Limit((target_pos - stream_target_prev) / elapsed, vel_max);
+		stream_target_prev = target_pos;
+		stream_idle_cycles = 0U;
+	}
+	else if (stream_idle_cycles < 0xFFFFU)
+	{
+		++stream_idle_cycles;
+		if (static_cast<float>(stream_idle_cycles) * Joint_N::ctrl_dt > Joint_N::stream_hold_time)
+			stream_vel_goal = 0.f;
+	}
+	const float step = Joint_N::stream_vel_slew_scale * Joint_N::plan_accel_scale
+		* pid.cfg.accel_max * Joint_N::ctrl_dt;
+	stream_vel += Limit(stream_vel_goal - stream_vel, step);
+}
+
+/* 流式目标规划：与 PlanToTarget 的唯一区别是**终点速度不为 0** —— 取目标自身的
+   运动速度估计 stream_vel。目标是匀速时三次曲线退化成一条直线（b2 = b3 = 0），
+   参考以同一速度跟住目标，既没有“每段都刹停”的加减速抖动，稳态也没有滞后；
+   目标停住后 stream_vel 收敛到 0，段自动变回“到点停车”。 */
+void Joint::PlanToStreamTarget(const float feedback_pos_)
+{
+	const float vel_max = fminf(remote_vel_max * Joint_N::plan_vel_scale, pid.cfg.vel_max);
+	const float acc_max = Joint_N::plan_accel_scale * pid.cfg.accel_max;
+	const float acc_budget = acc_max * Joint_N::position_accel_fraction;
+	/* 防甩开窗口：参考不允许跑到实测位置前面超过跟踪窗口。位置模式原有的
+	   “轨迹时钟调速”在流式下会被每帧重规划反复清掉，这里用一次直接的窗口裁剪
+	   代替；窗口再与关节限位取交集，两道都不会被绕过。 */
+	const float anchor = Limit(feedback_pos_, limit_max - Joint_N::limit_margin,
+		limit_min + Joint_N::limit_margin);
+	const float window_lower = fmaxf(limit_min + Joint_N::limit_margin, anchor - Joint_N::tracking_window);
+	const float window_upper = fminf(limit_max - Joint_N::limit_margin, anchor + Joint_N::tracking_window);
+	/* 终点速度取目标速度估计；但收敛目标为 0 说明目标已经不再移动（上游停住或链路断掉），
+	   旧的目标速度会把参考带过最后一个目标 —— 此时必须能在剩余距离内刹住，
+	   用梯形速度曲线的同一判据限制 |v| ≤ sqrt(2·a·剩余距离)。 */
+	float terminal_vel = stream_vel;
+	if (stream_vel_goal == 0.f)
+	{
+		terminal_vel = Limit(terminal_vel, Sqrt(2.f * acc_max * Abs(target_pos - pos_ref)));
+	}
+	/* 会合点与段时长必须自洽：位移取「目标 + 目标速度 × T」，而 T 又由这个位移解出。
+	   目标是匀速时这组方程的解正好是一条直线（b2 = b3 = 0）—— 加速度为零、稳态无滞后。
+	   迭代两三次即收敛，每步通常只做一次可行性检查。
+	   ⚠️ 不要把外推时长写死成 plan_time：那样 T 与实际位移不自洽，每拍会在“加速度
+	   上限”那一支里来回跳（实测 T 在 0.06 s 与 0.44 s 之间摆动），稳态滞后反而被
+	   放大到约 5 倍，而且一直顶在加速度上限上。 */
+	float T = Route_Plan_N::plan_time;
+	for (int i = 0; i < 3; ++i)
+	{
+		const float dq = Limit(target_pos + terminal_vel * T, window_upper, window_lower) - pos_ref;
+		T = Route_Plan_N::CubicTimeByLimits(dq, vel_ref, terminal_vel, vel_max, acc_budget);
+	}
+	const float aim = Limit(target_pos + terminal_vel * T, window_upper, window_lower);
+	planner.Plan(aim, T, terminal_vel, pos_ref, vel_ref);
+	position_time_scale = 1.f; // 新曲线起始速度已经是实际时间尺度的 vel_ref（同 PlanToTarget）
 	const float peak_vel = Route_Plan_N::CubicPeaks(planner.coeff).vel;
 	position_scale_rate = fminf(1.f / Joint_N::jerk_ramp_time,
 		acc_max * (1.f - Joint_N::position_accel_fraction) / fmaxf(peak_vel, 1.e-6f));
@@ -233,16 +334,26 @@ void Joint::UpdateReference()
 		}
 		target_pos = hold_pos;
 	}
-	// 原子取走绝对位置请求，避免跨任务把一次 SetTarget 丢在清标志期间。
+	// 原子取走目标请求（绝对位置与流式共用一条通道），避免跨任务把一次请求丢在清标志期间。
 	const uint32_t primask = __get_PRIMASK();
 	__disable_irq();
 	const bool pending = position_pending;
 	const float requested = position_request;
+	const bool stream = stream_request;
 	position_pending = false;
 	__set_PRIMASK(primask);
 	if (pending)
 	{
-		target_pos = UnwrapRadNear(requested, pos_unwrapped);
+		/* 圈次对齐：把请求折进【限位区间所在的那一圈】，而不是「离当前位置最近的那一圈」。
+		   限位区间跨度恒 < 2π，所以至多有一个圈次落在区间内；「区间中心 + WrapRad」
+		   正好找到它（区间内任一点离中心不到 π，必是 WrapRad 选中的那个）。
+		   只按“离当前位置最近”折叠，在跨度 > π 的关节上会选错圈 —— j6 的区间是
+		   [-3.433, 1.800]（跨度 5.233），站在 -3.0 请求 +1.5 时会被折成 -4.783（区间外），
+		   再被 ApplyLimit 钳回 -3.431，表现成“往那一头怎么都不走 / 跑到反方向”；
+		   流式模式下还会让目标差商凭空跳出 ±2π，把 stream_vel 估成一记大速度。
+		   折完再 ApplyLimit：只有当请求根本不在限位区间（按 mod 2π 算）里时才钳到最近端点。 */
+		const float limit_center = 0.5f * (limit_max + limit_min);
+		target_pos = limit_center + WrapRad(requested - limit_center);
 		ApplyLimit();
 		hold_pos = target_pos;
 		hold_valid = true;
@@ -251,7 +362,25 @@ void Joint::UpdateReference()
 		restoring_position = false;
 		hold_rebase_armed = false;
 		target_dirty = true;
+		if (stream)
+		{
+			// 首次进入流式模式：以本帧目标为基准清零速度估计，
+			// 不能把入场之前的目标差当成目标速度。
+			if (!stream_mode)
+			{
+				stream_target_prev = target_pos;
+				stream_idle_cycles = 0U;
+				stream_vel = 0.f;
+				stream_vel_goal = 0.f;
+			}
+			stream_mode = true;
+		}
+		else
+		{
+			stream_mode = false;
+		}
 	}
+	UpdateStreamVelocity(pending && stream);
 	const float feedback_pos = pos_unwrapped;
 	UpdateLimitState(feedback_pos);
 	if (!velocity_mode)
@@ -287,10 +416,23 @@ void Joint::UpdateReference()
 	}
 	else
 	{
-		if (target_dirty)
+		/* 流式模式：只要目标速度估计还没收敛到 0（上游在动，或刚停住正在收敛），
+		   就每周期重规划。不重规划的话段结束后 planner 会一直输出段终点速度
+		   （vel_target = stream_vel ≠ 0），参考位置停住却持续给速度指令。
+		   条件里另外两条同样不能省：
+		     · 上一段还挂着非 0 终点速度 —— 估计收敛到 0 的那一拍可能刚好落在两个
+		       条件之间，必须再规划一次把终点速度真正写成 0；
+		     · 本段终点被跟踪窗口裁过（不等于上游目标）—— 不重规划的话参考会永远
+		       停在窗口边缘（实测上游做一个 0.6 rad 阶跃，参考卡死在 0.35 = 窗口宽度）。 */
+		const bool stream_following = stream_mode &&
+			((stream_vel != 0.f) || (stream_vel_goal != 0.f) ||
+			 (planner.cfg.vel_target != 0.f) ||
+			 (Abs(planner.cfg.pos_target - target_pos) > 1.e-6f));
+		if (target_dirty || stream_following)
 		{
 			target_dirty = false;
-			PlanToTarget();
+			if (stream_mode) PlanToStreamTarget(feedback_pos);
+			else PlanToTarget();
 		}
 		UpdatePositionReference(feedback_pos);
 	}

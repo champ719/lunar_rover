@@ -19,6 +19,10 @@ extern "C" {
 /* 连续无有效遥控数据超过该时间 -> 判定遥控丢失，系统挂起（上电未接遥控也算） */
 #define RC_LOST_TIMEOUT_MS   3000U
 
+/* 夹爪通道的切换死区（归一化摇杆量）：|ratio| 超过它才切换张开/抓紧，
+   中位附近抖动不会来回翻转；回中保持上一个状态。 */
+#define RC_GRIPPER_DEADZONE  0.1f
+
 typedef struct
 {
     struct
@@ -56,6 +60,8 @@ typedef struct
     uint32_t valid_frame_count;
     uint32_t invalid_frame_count;
     uint32_t error_count;
+    uint32_t supervise_count;   /* 接收看门狗发现「未武装」并尝试重建的次数 */
+    uint32_t reinit_count;      /* 轻量重建失败、整段 DeInit/Init 的次数 */
     uint32_t last_error;
     uint32_t last_start_status;
     uint16_t last_rx_size;
@@ -65,6 +71,11 @@ extern RC_Ctrl_t rc_ctrl;
 extern volatile RC_Status_t rc_status;
 
 void Remote_Init(void);
+
+/* 接收看门狗：由 Error_tasks 周期调用。UART5 的 IDLE+DMA 接收一旦因错误被打死，
+   HAL 的恢复链不保证会回调（见 Remote.c 顶部 Remote_Supervise 的说明），
+   这里兜底强制重建，避免出现“必须复位才能接遥控”的现象。 */
+void Remote_Supervise(void);
 
 /* 遥控数据“在线”：100ms 内有有效帧（否则遥控速度命令归零） */
 uint8_t Remote_IsOnline(void);
@@ -82,13 +93,19 @@ uint8_t Remote_IsHostControl(void);
 
 float Remote_NormalizeChannel(int16_t value);
 
-/* roboARM_task 每控制周期调用：整帧快照映射七轴归一化速度。
+/* roboARM_task 每控制周期调用：整帧快照映射六轴（j1..j6）归一化速度。
    S2 下拨才做摇杆映射；S2 中位（遥控减速后保持）、上拨（上位机位置模式）、
-   未选中轴、回中和离线都显式提交零。 */
+   未选中轴、回中和离线都显式提交零。
+   j7 是夹爪，不是速度轴：在同一组里把 ch3 的正负向直接转成夹爪命令（见下）。 */
 void Remote_UpdateJointVelocity(void);
 
-/* 仅控制任务调用：ratio × 各轴 remote_vel_max 得到 rad/s，输入层不积分。 */
+/* 仅控制任务调用：ratio × 各轴 remote_vel_max 得到 rad/s，输入层不积分。
+   idx: 0..5 -> j1..j6（夹爪不走本入口）。 */
 void Joint_SetRemoteVelocity(unsigned char idx, float ratio, unsigned char sticks_neutral);
+
+/* 夹爪（j7）：1 = 抓紧，0 = 张开。遥控 ch3 正向发 1、负向发 0；
+   上位机的夹爪命令字节也调这里（见 Host.cpp）。两处互斥（S2 上/下拨不会同时生效）。 */
+void Gripper_Command(unsigned char close_target);
 
 
 #ifdef __cplusplus

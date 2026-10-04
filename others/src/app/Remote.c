@@ -41,6 +41,55 @@ static HAL_StatusTypeDef Remote_StartReceive(void)
     return status;
 }
 
+/* ============================ 接收看门狗 ============================
+ * 为什么需要它：STM32 HAL 里，DMA 模式下**任何**接收错误（帧错误 / 噪声 / 溢出 / 校验）
+ * 都被当成 blocking error → UART_EndRxTransfer + HAL_DMA_Abort_IT（见 stm32h7xx_hal_uart.c
+ * 的 HAL_UART_IRQHandler）。而 DMA1/DMA2 的 HAL_DMA_Abort_IT 只在 DMA 的**传输完成中断**
+ * 到来时才回调（stm32h7xx_hal_dma.c 的 HAL_DMA_IRQHandler），NORMAL 模式 + IDLE 分帧时
+ * DMA 从来走不满整缓冲，这个中断永远等不到 → UART_DMAAbortOnError / HAL_UART_ErrorCallback
+ * 永不执行，写在 ErrorCallback 里的重新武装也就跑不到；而此刻 DMAR 已被清零、DMA EN=0，
+ * 接收彻底死掉。
+ *
+ * 典型触发：冷启动时接收机与主板同时上电，接收机 TX 在自身启动期间电平未定义 → 连续帧错误
+ * → 一次就把接收打死，表现为“遥控再也连不上、必须复位一次”。复位时接收机已在上电稳态、
+ * 线路空闲高电平，不再出错，所以复位看起来“能修好”。
+ *
+ * 这里每轮检查“接收是否仍处于武装状态”，不是就强制重建：先轻量重建，失败再整段
+ * DeInit/Init（因为 DMA 句柄会卡在 HAL_DMA_STATE_ABORT，HAL_DMA_Start_IT 会直接失败）。 */
+static uint8_t Remote_IsArmed(void)
+{
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    const uint8_t armed =
+        (huart5.RxState == HAL_UART_STATE_BUSY_RX) &&
+        ((huart5.Instance->CR3 & USART_CR3_DMAR) != 0U) &&
+        (hdma_uart5_rx.State == HAL_DMA_STATE_BUSY);
+    __set_PRIMASK(primask);
+    return armed;
+}
+
+void Remote_Supervise(void)
+{
+    if (Remote_IsArmed() != 0U) {
+        return;
+    }
+
+    ++rc_status.supervise_count;
+
+    /* 轻量重建：清掉 UART 侧残留标志与状态，再重新武装 */
+    HAL_UART_AbortReceive(&huart5);
+    if (Remote_StartReceive() == HAL_OK) {
+        return;
+    }
+
+    /* 轻量重建失败：DMA 句柄多半卡在 ABORT 态。整段 DeInit/Init 把 UART 与 DMA 都拉回
+       干净状态（MspDeInit/MspInit 会重建 DMA 句柄并重新使能 NVIC 与时钟）。 */
+    ++rc_status.reinit_count;
+    (void)HAL_UART_DeInit(&huart5);
+    MX_UART5_Init();
+    (void)Remote_StartReceive();
+}
+
 /* 解析一整帧（18 字节）。拨杆值非法则判为坏帧，返回 0 不写入。 */
 static uint8_t Remote_DecodeFrame(const uint8_t *f)
 {
@@ -177,13 +226,18 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
 }
 
 /* 控制周期调用，归一化速度按各轴 remote_vel_max 换算 rad/s。
- * 每拍提交全部七轴，包括零：回中、S2 中位/上拨、切组、100ms 离线撤销旧速度。
+ * 通道分组（仅 S2 下拨时映射）：
+ *   S1 中位 → ch0/ch1/ch3/ch2 = j1/j2/j3/j4；
+ *   S1 上位 → ch0/ch1 = j5/j6，空闲的 ch3 = 夹爪 j7。
+ * j1..j6 每拍提交全部六轴，包括零：回中、S2 中位/上拨、切组、100ms 离线撤销旧速度。
+ * j7 是夹爪、不是速度轴：ch3 的正负向只用来切换两个预设位
+ * （**正向 → 抓紧，负向 → 张开**，中位/死区内保持上一个状态），不经过 Joint。
  * S2 上拨 = 上位机位置模式：本函数不再映射摇杆，提交零后已接管的轴减速并保持，
- * 控制权交给上位机的 Joint::SetTarget()（见 Remote_IsHostControl）。
+ * 控制权交给上位机（位置目标走 Joint::SetStreamTarget，夹爪走 Gripper_Command）。
  * s1=s2=下仍由 Error_tasks 失能；这里立即撤销遥控运动指令。 */
 void Remote_UpdateJointVelocity(void)
 {
-    float ratio[7] = {0.0f};
+    float ratio[6] = {0.0f};
     const RC_Ctrl_t snapshot = Remote_Snapshot();
 
     /* 只有 S2 下拨才把摇杆映射成速度：S2 中位 = 遥控减速后保持，
@@ -196,8 +250,15 @@ void Remote_UpdateJointVelocity(void)
             ratio[2] = Remote_NormalizeChannel(snapshot.rc.ch3);
             ratio[3] = Remote_NormalizeChannel(snapshot.rc.ch2);
         } else if (snapshot.rc.s1 == RC_SW_UP) {
+            const float gripper_ratio = Remote_NormalizeChannel(snapshot.rc.ch3);
+
             ratio[4] = Remote_NormalizeChannel(snapshot.rc.ch0);
             ratio[5] = Remote_NormalizeChannel(snapshot.rc.ch1);
+
+            /* 夹爪用本组剩下的空闲通道（要换通道只改上一行）。
+               用死区而不是 >0：杆停在中位附近时不会来回翻。 */
+            if (gripper_ratio > RC_GRIPPER_DEADZONE)       Gripper_Command(1U);
+            else if (gripper_ratio < -RC_GRIPPER_DEADZONE) Gripper_Command(0U);
         }
     }
 
@@ -205,7 +266,7 @@ void Remote_UpdateJointVelocity(void)
     const uint8_t sticks_neutral = ((HAL_GetTick() - snapshot.update_tick) <= RC_ONLINE_TIMEOUT_MS) &&
         Remote_NormalizeChannel(snapshot.rc.ch0) == 0.0f && Remote_NormalizeChannel(snapshot.rc.ch1) == 0.0f &&
         Remote_NormalizeChannel(snapshot.rc.ch2) == 0.0f && Remote_NormalizeChannel(snapshot.rc.ch3) == 0.0f;
-    for (unsigned char i = 0U; i < 7U; ++i) {
+    for (unsigned char i = 0U; i < 6U; ++i) {
         Joint_SetRemoteVelocity(i, ratio[i], sticks_neutral);
     }
 }

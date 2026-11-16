@@ -2,6 +2,7 @@
 #include "bsp_can.hpp"
 #include "bsp_tim.hpp"
 #include "usb_device.h"
+#include "gpio.h"
 
 
 #ifdef __cplusplus
@@ -31,6 +32,9 @@ extern Bsp_CAN abc_can3;
 void StartDefaultTask(void *argument)
 {
 	UNUSED(argument);
+
+	/* --- 24V 可调电源使能（PC14），电机上电后需要时间自检 --- */
+	PWR24_Init();
 
 	/* --- 全局微秒时基（roboARM_task 的 2ms 截止时间、CAN 分组发送间隔都依赖它） --- */
 	micro_base.Init();

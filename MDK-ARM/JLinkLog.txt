@@ -1,0 +1,47 @@
+T18A8 004:198.681   SEGGER J-Link V9.86a Log File
+T18A8 004:198.807   DLL Compiled: Oct 16 2026 14:24:02
+T18A8 004:198.813   Logging started @ 2026-10-27 12:03
+T18A8 004:198.818   Process: C:\Keil_v5\UV4\UV4.exe
+T18A8 004:198.831 - 4198.823ms 
+T18A8 004:198.841 JLINK_SetWarnOutHandler(...)
+T18A8 004:198.846 - 0.006ms 
+T18A8 004:198.855 JLINK_OpenEx(...)
+T18A8 004:199.747   
+  ***** Error: 
+T18A8 004:199.761   Cannot connect to the probe/programmer.
+T18A8 004:199.881 - 1.025ms returns "Cannot connect to the probe/programmer."
+T18A8 004:200.069 
+  ***** Warning: 
+T18A8 004:200.078 API Error: API JLINK_GetHardwareVersion function called before JLINKARM_Open()
+T18A8 004:200.087 JLINK_GetHardwareVersion()
+T18A8 004:200.656   
+  ***** Error: 
+T18A8 004:200.667   Cannot connect to the probe/programmer.
+T18A8 004:200.747 - 0.660ms
+T18A8 006:337.440 JLINK_IsOpen()
+T18A8 006:337.469 - 0.023ms returns 0x00
+T18A8 006:337.477 JLINK_EMU_SelectByUSBSN(SerialNo = 0)
+T18A8 006:338.061 - 0.583ms returns 0xFFFFFFFF
+T18A8 006:338.071 JLINK_EnableLog(...)
+T18A8 006:338.075 - 0.004ms 
+T18A8 006:338.089 JLINK_SetLogFile(...)
+T18A8 006:338.093 - 0.013ms 
+T18A8 006:338.098 JLINK_SetWarnOutHandler(...)
+T18A8 006:338.102 - 0.004ms 
+T18A8 006:338.107 JLINK_OpenEx(...)
+T18A8 006:338.518   
+  ***** Error: 
+T18A8 006:338.525   Cannot connect to the probe/programmer.
+T18A8 006:338.627 - 0.520ms returns "Cannot connect to the probe/programmer."
+T18A8 006:338.900 
+  ***** Warning: 
+T18A8 006:338.926 API Error: API JLINK_GetHardwareVersion function called before JLINKARM_Open()
+T18A8 006:338.935 JLINK_GetHardwareVersion()
+T18A8 006:339.471   
+  ***** Error: 
+T18A8 006:339.481   Cannot connect to the probe/programmer.
+T18A8 006:339.555 - 0.619ms
+T18A8 008:780.274 JLINK_Close()
+T18A8 008:781.696 - 1.421ms
+T18A8 008:781.718   
+T18A8 008:781.722   Closed

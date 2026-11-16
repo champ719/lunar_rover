@@ -34,11 +34,19 @@ extern "C" {
 
 /* USER CODE BEGIN Private defines */
 
+#define PWR24_EN_Pin           GPIO_PIN_14
+#define PWR24_EN_GPIO_Port     GPIOC
+#define PWR24_ACTIVE_LEVEL     GPIO_PIN_SET
+#define PWR24_INACTIVE_LEVEL   GPIO_PIN_RESET
+
 /* USER CODE END Private defines */
 
 void MX_GPIO_Init(void);
 
 /* USER CODE BEGIN Prototypes */
+
+void PWR24_Init(void);
+void PWR24_Set(uint8_t on);
 
 /* USER CODE END Prototypes */
 

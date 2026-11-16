@@ -13,7 +13,7 @@ j2 8009p -2.38221
 j3 4340p 0.99863
 j4 4310P -2.80770
 J5 4310P 0.58819
-J6 4310 -1.448012
+J6 4310 -0.648012
 J7 3507 -1.28081
 */
 /* place all variables in one file to avoid initialization order issues */
@@ -36,13 +36,32 @@ Bsp_CAN abc_can3(&hfdcan3, false, true, true);
    vel_max/accel_max、辨识出的 kJ_*、以及上位机的竖直偏置表。
    ⚠️ **只改你在软件里确实动过的那个电机**，其余保持原值。 */
 constexpr float arm_pos_max = 6.28318f;      // j1..j6 的电机：达妙软件里没有动过
-constexpr float gripper_pos_max = 12.556f;   // j7 夹爪电机：达妙上位机里 pos_max 框的值
+constexpr float gripper_pos_max = 25.5f;   // j7 夹爪电机：达妙上位机里 pos_max 框的值
 
 /* ---- 夹爪（j7）控制参数：与其它关节一样统一在这里登记，别处不要再写一份 ----
    两个预设位就是 pos_des 本身（rad，与达妙上位机显示的位置同一把尺子），
    必须落在 ±gripper_pos_max 内，否则会被 Gripper_Update() 钳住、到不了那个位置。 */
-constexpr float gripper_open_pos = 0.f;      // 张开位
-constexpr float gripper_close_pos = -9.f;    // 夹紧位
+constexpr float gripper_open_pos_default = 12.f;   // 张开位（标定失败时的默认值）
+constexpr float gripper_close_pos_default = -5.f;   // 夹紧位（标定失败时的默认值）
+constexpr float gripper_span = gripper_close_pos_default - gripper_open_pos_default;
+/* ---- 上电零位标定（j7 多圈旋转，上电后向张开方向缓慢旋转到机械限位）----
+   扭矩超过 gripper_homing_torque_max 或速度低于 gripper_homing_vel_min 并持续
+   gripper_homing_confirm_time，就把当前位置记为张开位，闭合位按 gripper_span 平移。 */
+constexpr float gripper_homing_vel = 8.f;             // 标定旋转速度 (rad/s)
+constexpr float gripper_homing_torque_max = 1.f;      // 标定扭矩阈值 (Nm)
+constexpr float gripper_homing_vel_min = 0.1f;       // 标定静止速度阈值 (rad/s)
+constexpr float gripper_homing_start_time = 0.3f;     // 起步后屏蔽检测的时间 (s)
+constexpr float gripper_homing_confirm_time = 0.05f;  // 检测条件连续成立的时间 (s)
+constexpr float gripper_homing_timeout = 12.f;        // 标定超时 (s)，超时保留默认预设位
+constexpr float gripper_homing_dir =
+	(gripper_open_pos_default >= gripper_close_pos_default) ? 1.f : -1.f;
+
+__attribute__((used)) volatile uint8_t gripper_homing_state = 0U; // 0 待标定 1 标定中 2 完成 3 超时
+__attribute__((used)) float gripper_open_pos = gripper_open_pos_default;
+__attribute__((used)) float gripper_close_pos = gripper_close_pos_default;
+__attribute__((used)) float gripper_homing_ref = 0.f;
+__attribute__((used)) uint16_t gripper_homing_cycles = 0U;
+__attribute__((used)) uint16_t gripper_homing_hits = 0U;
 /* ---- 夹爪 MIT kp/kd ----
    ⚠️ 口径：0.8 / 0.03 是**电机端实际生效的物理增益**（也就是 12 位字段映射之后的结果），
    不是报文里那个原始整数。报文 kp 字段是 12 位整数（0~4095 ↔ 0~500 Nm/rad，
@@ -60,7 +79,7 @@ constexpr uint16_t gripper_kd_field =
 /* 各型号的速度/力矩量程同样取自达妙手册与调参软件 */
 constexpr Motor_DM_N::param_factor_s dm3507 = Motor_DM_N::MakeFactors(gripper_pos_max, 50.f, 5.f);
 constexpr Motor_DM_N::param_factor_s dm4340p = Motor_DM_N::MakeFactors(arm_pos_max, 10.f, 28.f);
-constexpr Motor_DM_N::param_factor_s dm4310 = Motor_DM_N::MakeFactors(arm_pos_max, 30.f, 10.f);
+constexpr Motor_DM_N::param_factor_s dm4310 = Motor_DM_N::MakeFactors(3.14159f, 30.f, 10.f);
 constexpr Motor_DM_N::param_factor_s dm4310p = Motor_DM_N::MakeFactors(arm_pos_max, 30.f, 10.f);
 constexpr Motor_DM_N::param_factor_s dm8009p = Motor_DM_N::MakeFactors(arm_pos_max, 45.f, 54.f);
 
@@ -84,28 +103,28 @@ __attribute__((used)) Joint j1_left(0x11, 0x01, dm8009p, abc_can3,
 	RoboArm_Pid::j1_left, 600, 4000, 0.f, remote_vel_max_j1);
 
 __attribute__((used)) Joint j2_left(0x12, 0x02, dm8009p, abc_can3,
-	-2.8f, {Math_N::two_pi - 2.4f, 1.75f}, 
-	-2.38192f, RoboArm_N::mdh_left[1],  
+0.f, {0.00019f, -2.17790f}, 
+	0.00019f, RoboArm_N::mdh_left[1],  
 	RoboArm_Pid::j2_left, 500, 4000, 2.f, remote_vel_max_j2);
 
 __attribute__((used)) Joint j3_left(0x13, 0x03, dm4340p, abc_can3,
-	-0.0510056764f, {0.99f, -Math_N::pi}, 
-	1.00439f, RoboArm_N::mdh_left[2], 
+	-0.0510056764f, {0.01093f, -2.86187f}, 
+	0.01093f, RoboArm_N::mdh_left[2], 
 	RoboArm_Pid::j3_left, 0, 4000, 0.f, remote_vel_max_j3);
 
 __attribute__((used)) Joint j4_left(0x14, 0x04, dm4310p, abc_can3,
-	-2.80770f, {Math_N::two_pi - 0.15f, 0.8f},
-	-2.80760, RoboArm_N::mdh_left[3], 
+	-0.011889f, {2.71348f, -2.6314f},
+	-0.011889f, RoboArm_N::mdh_left[3], 
 	RoboArm_Pid::j4_left, 0, 900, 0.f, remote_vel_max_j4);
 
-__attribute__((used)) Joint j5_left(0x15, 0x05, dm4310, abc_can3,
-	0.0774672702f, {1.f, -2.6f}, 
-	0.62223f, RoboArm_N::mdh_left[4],  
+__attribute__((used)) Joint j5_left(0x15, 0x05, dm4310p, abc_can3,
+	0.0774672702f, {0.40842f, -2.94088f}, 
+	0.017066f, RoboArm_N::mdh_left[4],  
 	RoboArm_Pid::j5_left, 200, 1500, 0.f, remote_vel_max_j5);
 
 __attribute__((used)) Joint j6_left(0x16, 0x06, dm4310, abc_can3,
-	-0.8f, {1.8f, 2.85f - Math_N::two_pi}, 
-	-0.77208, RoboArm_N::mdh_left[5],  
+	0.f, {2.75784f, -2.48729f}, 
+	0.16595f, RoboArm_N::mdh_left[5],  
 	RoboArm_Pid::j6_left, 0, 500, 0.f, remote_vel_max_j6);
 
 __attribute__((used)) Joint j7_left(0x17, 0x07, dm3507, abc_can3,
@@ -159,7 +178,8 @@ extern "C" void Gripper_Command(const uint8_t close_target_)
 
 /* 控制周期调用（500Hz）：持续下发夹爪的 MIT 位置指令。
    驱动器自己闭合位置环，所以固件只给 pos_des 与固定 kp/kd；vel_des 与 tq_ff 恒为 0
-   （与在达妙调参软件里发一条位置指令等价）。 */
+   （与在达妙调参软件里发一条位置指令等价）。
+   首帧反馈到达且电机使能后先做一次张开方向零位标定，之后才切到预设位控制。 */
 void Gripper_Update(void)
 {
 	if (!j7_left.IsInited())
@@ -169,10 +189,62 @@ void Gripper_Update(void)
 		return;
 	}
 
+	const float pos_max_abs = gripper_pos_max - 1.e-3f;
+	const auto start_cycles =
+		static_cast<uint16_t>(gripper_homing_start_time / Joint_N::ctrl_dt + 0.5f);
+	const auto confirm_cycles =
+		static_cast<uint16_t>(gripper_homing_confirm_time / Joint_N::ctrl_dt + 0.5f);
+	const auto timeout_cycles =
+		static_cast<uint16_t>(gripper_homing_timeout / Joint_N::ctrl_dt + 0.5f);
+
+	if (gripper_homing_state == 0U)
+	{
+		if (j7_left.Error() != Motor_DM_N::error_state_e::enabled)
+		{
+			gripper_homing_ref = j7_left.Pos();
+			return;
+		}
+		gripper_homing_ref = j7_left.Pos();
+		gripper_homing_cycles = 0U;
+		gripper_homing_hits = 0U;
+		gripper_homing_state = 1U;
+	}
+
+	if (gripper_homing_state == 1U)
+	{
+		gripper_homing_ref = Limit(
+			gripper_homing_ref + gripper_homing_dir * gripper_homing_vel * Joint_N::ctrl_dt,
+			pos_max_abs, -pos_max_abs);
+		j7_left.Ctrl(gripper_homing_ref, 0.f, gripper_kp_field, gripper_kd_field, 0.f);
+
+		if (gripper_homing_cycles < 0xFFFFU) { ++gripper_homing_cycles; }
+		if ((gripper_homing_cycles > start_cycles) &&
+			((Abs(j7_left.Torque()) >= gripper_homing_torque_max) ||
+				(Abs(j7_left.Vel()) <= gripper_homing_vel_min)))
+		{
+			if (gripper_homing_hits < 0xFFFFU) { ++gripper_homing_hits; }
+		}
+		else
+		{
+			gripper_homing_hits = 0U;
+		}
+
+		if (gripper_homing_hits >= confirm_cycles)
+		{
+			gripper_open_pos = j7_left.Pos();
+			gripper_close_pos = Limit(gripper_open_pos + gripper_span, pos_max_abs, -pos_max_abs);
+			gripper_homing_state = 2U;
+		}
+		else if (gripper_homing_cycles >= timeout_cycles)
+		{
+			gripper_homing_state = 3U;
+		}
+		return;
+	}
+
 	/* 预设位就是 pos_des 本身（rad，与达妙上位机显示的位置同一把尺子），参数在文件顶部登记；
 	   再钳到量程内留 1e-3 余量：超出会让 16 位字段绕回，指令会跑到反方向去。 */
 	const float preset = (gripper_close_target != 0U) ? gripper_close_pos : gripper_open_pos;
-	const float pos_max_abs = gripper_pos_max - 1.e-3f;
 	const float pos_des = Limit(preset, pos_max_abs, -pos_max_abs);
 
 	j7_left.Ctrl(pos_des, 0.f, gripper_kp_field, gripper_kd_field, 0.f);

@@ -62,6 +62,11 @@ class Motor_DM
 	/* 单字节命令：使能 / 失能 / 清错 */
 	void Ctrl(Motor_DM_N::order_byte_e order_) const;
 
+	float Pos() const { return pos; }
+	float Vel() const { return vel; }
+	float Torque() const { return torque; }
+	Motor_DM_N::error_state_e Error() const { return error; }
+
 	protected:
 	const uint8_t host_id;
 	const uint8_t motor_id;
